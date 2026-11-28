@@ -27,12 +27,12 @@ function Mark() {
   return (
     <div className="mark" aria-label="Opryn home">
       <svg viewBox="0 0 28 28" aria-hidden="true" style={{ overflow: "visible" }}>
-        <path 
-          d="M 14 4 L 22.66 9 L 22.66 19 L 14 24 L 5.34 19 L 5.34 9 Z" 
+        <path
+          d="M 14 4 L 22.66 9 L 22.66 19 L 14 24 L 5.34 19 L 5.34 9 Z"
           style={{ fill: "transparent", stroke: "rgba(255, 255, 255, 0.2)", strokeWidth: 1 }}
         />
-        <path 
-          d="M 14 14 L 14 24 M 14 14 L 5.34 9 M 14 14 L 22.66 9" 
+        <path
+          d="M 14 14 L 14 24 M 14 14 L 5.34 9 M 14 14 L 22.66 9"
           style={{ fill: "transparent", stroke: "#ffffff", strokeWidth: 1.5, filter: "drop-shadow(0 0 3px rgba(255, 255, 255, 0.9))" }}
         />
       </svg>
@@ -309,28 +309,28 @@ function SecurityMark() {
     const handleMouseMove = (e: MouseEvent) => {
       if (!gridRef.current) return;
       const rect = gridRef.current.getBoundingClientRect();
-      
+
       const centerX = rect.left + rect.width / 2;
       const centerY = rect.top + rect.height / 2;
-      
+
       const dx = e.clientX - centerX;
       const dy = e.clientY - centerY;
-      
+
       // Un-rotate by -45 degrees
       const localX = (dx + dy) * 0.7071;
       const localY = (dy - dx) * 0.7071;
-      
+
       const cellSize = 25; // 18px cell + 7px gap
-      
+
       let gridX = Math.round(localX / cellSize);
       let gridY = Math.round(localY / cellSize);
-      
+
       gridX = Math.max(-2, Math.min(2, gridX));
       gridY = Math.max(-2, Math.min(2, gridY));
-      
+
       setCenter({ cx: 3 + gridX, cy: 3 + gridY });
     };
-    
+
     window.addEventListener("mousemove", handleMouseMove);
     return () => window.removeEventListener("mousemove", handleMouseMove);
   }, []);
@@ -373,7 +373,7 @@ function InteractiveHeroLogo() {
   };
 
   return (
-    <div 
+    <div
       ref={containerRef}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
@@ -395,37 +395,37 @@ function InteractiveHeroLogo() {
           <filter id="blurGlow" x="-50%" y="-50%" width="200%" height="200%">
             <feGaussianBlur stdDeviation="1.5" result="blur" />
             <feMerge>
-              <feMergeNode in="blur"/>
-              <feMergeNode in="SourceGraphic"/>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
             </feMerge>
           </filter>
         </defs>
-        
+
         {/* Faint Outer Hexagon */}
-        <path 
-          d="M 14 4 L 22.66 9 L 22.66 19 L 14 24 L 5.34 19 L 5.34 9 Z" 
+        <path
+          d="M 14 4 L 22.66 9 L 22.66 19 L 14 24 L 5.34 19 L 5.34 9 Z"
           style={{ fill: "transparent", stroke: "rgba(255, 255, 255, 0.06)", strokeWidth: 0.2 }}
         />
-        
+
         {/* Soft Glowing Y shape */}
-        <path 
-          d="M 14 14 L 14 24 M 14 14 L 5.34 9 M 14 14 L 22.66 9" 
-          style={{ 
-            fill: "transparent", 
-            stroke: "url(#cursorGlow)", 
-            strokeWidth: 0.8, 
+        <path
+          d="M 14 14 L 14 24 M 14 14 L 5.34 9 M 14 14 L 22.66 9"
+          style={{
+            fill: "transparent",
+            stroke: "url(#cursorGlow)",
+            strokeWidth: 0.8,
             filter: "url(#blurGlow)",
             strokeLinecap: "round",
             strokeLinejoin: "round"
           }}
         />
-        
+
         {/* Sharp inner core */}
-        <path 
-          d="M 14 14 L 14 24 M 14 14 L 5.34 9 M 14 14 L 22.66 9" 
-          style={{ 
-            fill: "transparent", 
-            stroke: "url(#cursorGlow)", 
+        <path
+          d="M 14 14 L 14 24 M 14 14 L 5.34 9 M 14 14 L 22.66 9"
+          style={{
+            fill: "transparent",
+            stroke: "url(#cursorGlow)",
             strokeWidth: 0.2,
             strokeLinecap: "round",
             strokeLinejoin: "round"
@@ -461,15 +461,15 @@ export default function LandingPage() {
               <a className="button secondary" href="#platform">Talk to sales</a>
             </div>
           </div>
-          
+
           <div style={{ display: "flex", justifyContent: "center" }}>
             <InteractiveHeroLogo />
           </div>
 
-          <div style={{ 
-            color: "#b9c0ba", 
-            fontSize: "14px", 
-            lineHeight: "2", 
+          <div style={{
+            color: "#b9c0ba",
+            fontSize: "14px",
+            lineHeight: "2",
             fontFamily: "Inter, sans-serif"
           }}>
             <p style={{ margin: "0 0 8px 0" }}>For coding agents</p>

@@ -60,11 +60,11 @@ export async function createProject(data: { name: string }): Promise<Project> {
   return new Promise((resolve) => setTimeout(() => resolve(newProject), 800));
 }
 
-export async function deployProject(id: string): Promise<void> {
+export async function deployProject(_id: string): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 500));
 }
 
-export async function getDeploymentTimeline(id: string): Promise<DeploymentTimelineStep[]> {
+export async function getDeploymentTimeline(_id: string): Promise<DeploymentTimelineStep[]> {
   return new Promise((resolve) => setTimeout(() => resolve([
     { label: 'Queued', status: 'DONE' },
     { label: 'Analyzed', status: 'DONE' },

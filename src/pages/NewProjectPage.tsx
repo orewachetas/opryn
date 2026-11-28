@@ -1,7 +1,7 @@
 import DashboardLayout from '../layouts/DashboardLayout';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { GitBranch, Upload, Terminal, ChevronRight, CheckCircle, Loader2 } from 'lucide-react';
+import { GitBranch, Upload, Terminal, CheckCircle, Loader2 } from 'lucide-react';
 import { createProject } from '../lib/api';
 import { cn } from '../lib/utils';
 
