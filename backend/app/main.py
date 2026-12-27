@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
-from app.api import auth, deployments, domains, projects
+from app.api import auth, deployments, domains, metrics, projects
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.models import Project, RuntimeInstance
@@ -31,6 +31,7 @@ app.include_router(auth.router)
 app.include_router(projects.router)
 app.include_router(deployments.router)
 app.include_router(domains.router)
+app.include_router(metrics.router)
 
 
 @app.get("/health")

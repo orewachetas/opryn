@@ -1,0 +1,22 @@
+{
+  admin 0.0.0.0:2019
+  email ops@opryn.dev
+}
+
+# Wildcard TLS for user-deployed applications (*.opryn.dev)
+*.opryn.dev {
+  tls {
+    dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+  }
+  header {
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "SAMEORIGIN"
+    Referrer-Policy "strict-origin-when-cross-origin"
+  }
+  respond "Application not found or stopped" 404
+}
+
+# OPRYN Control Plane API
+api.opryn.dev {
+  reverse_proxy control-plane:8000
+}

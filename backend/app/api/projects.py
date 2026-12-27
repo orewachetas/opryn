@@ -31,6 +31,7 @@ from app.schemas.api import (
 from app.services.analyzer import analyze_workspace
 from app.services.audit import record_audit
 from app.services.domains import allocate_unique_subdomain, build_hostname, validate_subdomain
+from app.services.quotas import enforce_project_quota
 from app.services.storage import extract_zip_safely, get_project_source_dir
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -89,6 +90,7 @@ def create_project(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    enforce_project_quota(db, current_user.id)
     org_id = _get_user_org_id(db, current_user)
 
     if payload.subdomain:

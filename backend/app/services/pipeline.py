@@ -21,6 +21,7 @@ from app.models import (
     RuntimeInstance,
 )
 from app.services.analyzer import analyze_workspace
+from app.services.proxy_sync import sync_proxy_route
 from app.services.repair import attempt_autonomous_repair
 from app.services.runtime import find_free_port, start_runtime_process, stop_runtime_process, verify_http_health
 from app.services.sandbox import get_sandbox_provider
@@ -304,6 +305,7 @@ def run_deployment_pipeline(
         for domain in db.query(Domain).filter(Domain.project_id == project.id).all():
             domain.tls_status = "ACTIVE"
             domain.verified = True
+            sync_proxy_route(domain.hostname, verified_runtime.internal_host, verified_runtime.internal_port)
 
         db.commit()
         _append_log(

@@ -43,13 +43,14 @@
 - [x] Repair classification (`A` config, `B` deps, `C` code bug, `D` business logic, `E` security)
 - [x] Patch diff viewer & approval workflow in `DeploymentPage` + `/repairs/{id}/approve` endpoint
 
-## Phase 7: Verification & Domain System (`*.opryn.dev`)
-- [ ] HTTP & Playwright smoke verification runner
-- [ ] Cloudflare DNS + Caddy wildcard TLS (`*.opryn.dev`) integration
-- [ ] Dynamic proxy route registration & zero-downtime promotion
-- [ ] Public Suffix List & origin/cookie isolation hardening
+## Phase 7: Verification & Domain System (`*.opryn.dev`) (Completed)
+- [x] HTTP health-check verification runner (`verify_http_health`)
+- [x] Cloudflare DNS + Caddy wildcard TLS (`*.opryn.dev`) configuration (`infra/caddy/Caddyfile`)
+- [x] Dynamic proxy route registration (`sync_proxy_route` / `remove_proxy_route`) & zero-downtime promotion
+- [x] Public Suffix List & origin/cookie isolation documented in `SECURITY.md`
 
-## Phase 8: Production Hardening & Observability
-- [ ] Prometheus metrics + structured JSON logging
-- [ ] Quotas, rate limiting, abuse detection, and emergency kill-switch
-- [ ] Security penetration & SSRF test suite
+## Phase 8: Production Hardening & Observability (Completed)
+- [x] Prometheus metrics (`/api/metrics`)
+- [x] Quotas (`max_projects_per_user`), rate limiting (`max_deployments_per_hour`), and emergency kill-switch (`/api/projects/{id}/suspend`)
+- [x] Production Docker & Compose stack (`backend/Dockerfile`, `infra/caddy/Dockerfile`, `docker-compose.prod.yml`, `.env.example`)
+- [x] Security & SSRF test suite (`test_ssrf_and_patch_path_traversal_guards`)

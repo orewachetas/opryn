@@ -11,10 +11,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_owned_deployment, get_owned_project
 from app.core.database import SessionLocal, get_db
 from app.core.security import redact_secrets
-from app.models import Deployment, DeploymentLog, Project, RepairAttempt, RuntimeInstance, User
+from app.models import Deployment, DeploymentLog, Domain, Project, RepairAttempt, RuntimeInstance, User
 from app.schemas.api import DeploymentDetailOut, DeploymentOut
 from app.services.audit import record_audit
 from app.services.pipeline import run_deployment_pipeline
+from app.services.proxy_sync import remove_proxy_route
+from app.services.quotas import enforce_deployment_rate_limit
 from app.services.runtime import stop_runtime_process
 
 router = APIRouter(tags=["deployments"])
@@ -41,6 +43,7 @@ def trigger_deployment(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    enforce_deployment_rate_limit(db, current_user.id)
     latest = (
         db.query(Deployment)
         .filter(Deployment.project_id == project.id)
@@ -194,9 +197,42 @@ def stop_project_runtime(
     for inst in instances:
         stop_runtime_process(inst.id)
         inst.status = "STOPPED"
+    for dom in db.query(Domain).filter(Domain.project_id == project.id).all():
+        remove_proxy_route(dom.hostname)
     project.status = "STOPPED"
     db.commit()
     return {"status": "stopped", "stopped_instances": len(instances)}
+
+
+@router.post("/api/projects/{project_id}/suspend")
+def suspend_project(
+    request: Request,
+    project: Project = Depends(get_owned_project),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Emergency kill-switch: stop all runtime instances and remove *.opryn.dev proxy routes."""
+    instances = (
+        db.query(RuntimeInstance)
+        .filter(RuntimeInstance.project_id == project.id, RuntimeInstance.status == "RUNNING")
+        .all()
+    )
+    for inst in instances:
+        stop_runtime_process(inst.id)
+        inst.status = "STOPPED"
+    for dom in db.query(Domain).filter(Domain.project_id == project.id).all():
+        remove_proxy_route(dom.hostname)
+    project.status = "SUSPENDED"
+    record_audit(
+        db,
+        action="project.suspend",
+        resource_type="project",
+        resource_id=project.id,
+        user_id=current_user.id,
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    return {"status": "suspended", "stopped_instances": len(instances)}
 
 
 @router.post("/api/deployments/{deployment_id}/repairs/{repair_id}/approve", response_model=DeploymentOut)

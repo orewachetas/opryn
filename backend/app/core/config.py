@@ -29,6 +29,9 @@ class Settings(BaseSettings):
 
     sandbox_mode: str = "local_dev"  # local_dev | gvisor | firecracker
     max_repair_attempts: int = 3
+    max_projects_per_user: int = 10
+    max_deployments_per_hour: int = 30
+    caddy_admin_url: str = ""
     llm_api_key: str = ""
     llm_model: str = "gpt-4o-mini"
 
