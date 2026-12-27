@@ -46,10 +46,8 @@ def _try_deterministic_repairs(
     # 1. Start command uses interactive `npx serve` (hangs without -y) or binds localhost / hardcodes port
     if project.start_command:
         updated_cmd = project.start_command
-        if "npx serve" in updated_cmd:
-            if (work_dir / "node_modules" / ".bin" / "vite").exists():
-                updated_cmd = "./node_modules/.bin/vite preview --host 0.0.0.0 --port $PORT"
-            elif (work_dir / "dist").is_dir():
+        if "npx serve" in updated_cmd or "node_modules/.bin/vite" in updated_cmd:
+            if (work_dir / "dist").is_dir():
                 updated_cmd = "python3 -m http.server $PORT --directory dist --bind 0.0.0.0"
             else:
                 updated_cmd = "python3 -m http.server $PORT --bind 0.0.0.0"
@@ -129,11 +127,11 @@ def _try_deterministic_repairs(
                 0.88,
             )
 
-    # 4. Missing Node module
-    node_mod = re.search(r"Cannot find module ['\"]([a-zA-Z0-9@_./-]+)['\"]", error_text)
+    # 4. Missing Node module (ignore relative/absolute file paths)
+    node_mod = re.search(r"Cannot find module ['\"]([a-zA-Z0-9@_.-]+(?:/[a-zA-Z0-9@_.-]+)?)['\"]", error_text)
     if node_mod:
         pkg = node_mod.group(1)
-        if not pkg.startswith(".") and (work_dir / "package.json").is_file():
+        if not pkg.startswith((".", "/")) and "node_modules" not in pkg and (work_dir / "package.json").is_file():
             pkg_path = work_dir / "package.json"
             before = pkg_path.read_text(encoding="utf-8")
             try:

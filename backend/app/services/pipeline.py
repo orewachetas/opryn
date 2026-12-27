@@ -192,7 +192,7 @@ def run_deployment_pipeline(
                 digest = compute_directory_digest(work_dir)
                 artifact_dir = get_artifacts_dir() / digest.replace("sha256:", "")
                 if not artifact_dir.exists():
-                    shutil.copytree(work_dir, artifact_dir)
+                    shutil.copytree(work_dir, artifact_dir, symlinks=True)
                 final_digest = digest
                 deployment.image_digest = digest
                 deployment.verification_stage = "BUILD_OK"

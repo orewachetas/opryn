@@ -168,7 +168,7 @@ export default function DeploymentPage() {
         </div>
 
         {detail?.error_summary && (
-          <div className="mb-6 border border-red-500/30 bg-red-500/10 text-red-400 rounded-lg p-4 text-sm">
+          <div className="mb-6 border border-red-500/30 bg-red-500/10 text-red-400 rounded-lg p-4 text-sm break-words overflow-hidden">
             {detail.error_summary}
           </div>
         )}
@@ -206,7 +206,7 @@ export default function DeploymentPage() {
             )}
           </div>
 
-          <div className="md:col-span-2 space-y-6">
+          <div className="md:col-span-2 min-w-0 space-y-6">
             <div className="bg-card border border-border/50 rounded-xl overflow-hidden shadow-sm flex flex-col h-[380px]">
               <div className="border-b border-border/50 px-4 py-3 flex justify-between items-center bg-muted/20">
                 <span className="text-sm font-medium text-foreground">
@@ -243,8 +243,8 @@ export default function DeploymentPage() {
                         {ra.status} {ra.verification_result ? `(${ra.verification_result})` : ''}
                       </span>
                     </div>
-                    <p className="text-xs text-red-400">{ra.error_description}</p>
-                    <p className="text-xs text-muted-foreground">{ra.root_cause}</p>
+                    <p className="text-xs text-red-400 break-words">{ra.error_description}</p>
+                    <p className="text-xs text-muted-foreground break-words">{ra.root_cause}</p>
                     {ra.patches.map((p) => (
                       <div key={p.id} className="space-y-1">
                         <p className="text-xs text-foreground">{p.explanation}</p>

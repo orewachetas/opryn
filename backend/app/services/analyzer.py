@@ -82,7 +82,7 @@ def analyze_workspace(workspace_dir: Path) -> AnalysisResult:
         elif "vite" in deps:
             result.framework = "React + Vite" if "react" in deps else "Vite"
             result.build_command = f"{result.package_manager} run build"
-            result.start_command = "./node_modules/.bin/vite preview --host 0.0.0.0 --port $PORT"
+            result.start_command = "python3 -m http.server $PORT --directory dist --bind 0.0.0.0"
             result.port = 4173
         elif "express" in deps:
             result.framework = "Express"
