@@ -119,19 +119,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const resp = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers,
-    credentials: 'include',
-  });
-  if (!resp.ok) {
-    const body = await resp.json().catch(() => ({ detail: resp.statusText }));
-    throw new Error(body.detail || `Request failed (${resp.status})`);
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 5000);
+  try {
+    const resp = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers,
+      credentials: 'include',
+      signal: init.signal ?? controller.signal,
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({ detail: resp.statusText }));
+      throw new Error(body.detail || `Request failed (${resp.status})`);
+    }
+    if (resp.status === 204) {
+      return undefined as T;
+    }
+    return resp.json() as Promise<T>;
+  } finally {
+    window.clearTimeout(timeoutId);
   }
-  if (resp.status === 204) {
-    return undefined as T;
-  }
-  return resp.json() as Promise<T>;
 }
 
 export type GitHubRepo = {
