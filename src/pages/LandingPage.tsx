@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { Link } from "react-router-dom";
 
 const stages = ["CODE", "ANALYZE", "SANDBOX", "TEST", "DEPLOY", "LIVE"];
 
@@ -447,7 +448,7 @@ export default function LandingPage() {
           <a href="#pricing">Pricing</a>
           <a href="#docs">Docs</a>
         </nav>
-        <a className="nav-cta" href="#pricing">GET ACCESS <Arrow /></a>
+        <Link className="nav-cta" to="/dashboard">DASHBOARD <Arrow /></Link>
       </header>
 
       <main id="top">
@@ -457,7 +458,7 @@ export default function LandingPage() {
             <h1>Software shouldn’t need <em>infrastructure.</em></h1>
             <p>Build with AI. We understand, test, deploy and operate the software for you.</p>
             <div className="hero-actions">
-              <a className="button primary" href="#pricing">Deploy now</a>
+              <Link className="button primary" to="/new">Deploy now</Link>
               <a className="button secondary" href="#platform">Talk to sales</a>
             </div>
           </div>
@@ -590,7 +591,7 @@ export default function LandingPage() {
               <h3>$0 <small>/ MONTH</small></h3>
               <p>For prototypes, experiments, and finding product-market fit.</p>
               <ul><li>3 active projects</li><li>100 build minutes</li><li>Shared runtime</li><li>Community support</li></ul>
-              <a className="price-button" href="#top">START BUILDING <Arrow /></a>
+              <Link className="price-button" to="/dashboard">START BUILDING <Arrow /></Link>
             </div>
             <div className="price-tier featured">
               <div className="tier-tag mono">MOST DEPLOYED</div>
@@ -598,7 +599,7 @@ export default function LandingPage() {
               <h3>$49 <small>/ MONTH + USAGE</small></h3>
               <p>For production teams shipping continuously with AI.</p>
               <ul><li>Unlimited projects</li><li>5,000 build minutes</li><li>Dedicated runtime</li><li>Automatic diagnosis</li></ul>
-              <a className="price-button inverse" href="#top">START BUILDING <Arrow /></a>
+              <Link className="price-button inverse" to="/dashboard">START BUILDING <Arrow /></Link>
             </div>
             <div className="price-tier">
               <span className="mono">SCALE</span>
@@ -617,7 +618,7 @@ export default function LandingPage() {
           <div>
             <span className="eyebrow">10 / READY WHEN YOU ARE</span>
             <h2>Write the code.<br /><em>Opryn the rest.</em></h2>
-            <a className="button primary" href="#pricing">Start building <Arrow /></a>
+            <Link className="button primary" to="/dashboard">Start building <Arrow /></Link>
           </div>
           <p className="mono">CODE → LIVE<br />WITHOUT THE MIDDLEWARE</p>
         </section>
