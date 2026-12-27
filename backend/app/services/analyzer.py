@@ -79,6 +79,12 @@ def analyze_workspace(workspace_dir: Path) -> AnalysisResult:
             result.build_command = f"{result.package_manager} run build"
             result.start_command = f"{result.package_manager} run start"
             result.port = 3000
+        elif "vite" in deps and (workspace_dir / "backend" / "requirements.txt").is_file():
+            result.runtime = "Full-Stack (Node + Python)"
+            result.framework = "React + FastAPI"
+            result.build_command = f"{result.package_manager} run build"
+            result.start_command = "uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT"
+            result.port = 8000
         elif "vite" in deps:
             result.framework = "React + Vite" if "react" in deps else "Vite"
             result.build_command = f"{result.package_manager} run build"

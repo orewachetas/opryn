@@ -116,16 +116,18 @@ def run_deployment_pipeline(
         else:
             raise RuntimeError("No source code uploaded yet. Upload a ZIP archive or link a GitHub repository.")
 
-        # 2. Analyze if needed
-        if project.runtime == "unknown" or not project.start_command:
+        # 2. Analyze if needed (or upgrade legacy Vite-only config if backend/requirements.txt is present)
+        if project.runtime == "unknown" or not project.start_command or (
+            (work_dir / "backend" / "requirements.txt").is_file()
+            and project.start_command
+            and "http.server" in project.start_command
+        ):
             analysis = analyze_workspace(work_dir)
             project.runtime = analysis.runtime
             project.framework = analysis.framework
             project.package_manager = analysis.package_manager
-            if not project.build_command:
-                project.build_command = analysis.build_command
-            if not project.start_command:
-                project.start_command = analysis.start_command
+            project.build_command = analysis.build_command or project.build_command
+            project.start_command = analysis.start_command or project.start_command
             project.port = analysis.port
             db.commit()
             _append_log(
