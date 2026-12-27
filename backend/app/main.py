@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -73,4 +75,14 @@ async def preview_proxy(slug: str, request: Request, path: str = "", db: Session
             content=body if body else None,
             headers=fwd_headers,
         )
-    return Response(content=upstream.content, status_code=upstream.status_code, media_type=upstream.headers.get("content-type"))
+    content = upstream.content
+    ctype = upstream.headers.get("content-type", "")
+    if "text/html" in ctype.lower():
+        html = content.decode("utf-8", errors="ignore")
+        html = re.sub(
+            r'((?:src|href)=["\'])/(?!/)',
+            rf'\1/preview/{slug}/',
+            html,
+        )
+        content = html.encode("utf-8")
+    return Response(content=content, status_code=upstream.status_code, media_type=ctype or None)
