@@ -32,6 +32,7 @@ from app.services.storage import (
     get_deployment_work_dir,
     get_project_source_dir,
 )
+from app.core.config import get_settings as _get_settings
 
 
 def _append_log(
@@ -153,7 +154,13 @@ def run_deployment_pipeline(
 
                 if (work_dir / "package.json").is_file() and not (work_dir / "node_modules").exists():
                     pm = project.package_manager or "npm"
-                    install_cmd = f"{pm} install --no-audit --no-fund" if pm == "npm" else f"{pm} install"
+                    npm_cache = Path(_get_settings().workspace_root) / ".npm-cache"
+                    npm_cache.mkdir(parents=True, exist_ok=True)
+                    install_cmd = (
+                        f"npm install --no-audit --no-fund --prefer-offline --cache {npm_cache}"
+                        if pm == "npm"
+                        else f"{pm} install"
+                    )
                     _append_log(db, deployment.id, f"Running: {install_cmd}", secret_values=all_secrets)
                     inst_res = sandbox.run_command(
                         install_cmd,
@@ -192,7 +199,9 @@ def run_deployment_pipeline(
                 digest = compute_directory_digest(work_dir)
                 artifact_dir = get_artifacts_dir() / digest.replace("sha256:", "")
                 if not artifact_dir.exists():
-                    shutil.copytree(work_dir, artifact_dir, symlinks=True)
+                    skip_node_modules = bool(project.start_command and "--directory dist" in project.start_command)
+                    ignore_fn = shutil.ignore_patterns("node_modules", ".git") if skip_node_modules else None
+                    shutil.copytree(work_dir, artifact_dir, symlinks=True, ignore=ignore_fn)
                 final_digest = digest
                 deployment.image_digest = digest
                 deployment.verification_stage = "BUILD_OK"
