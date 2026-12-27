@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Dict
@@ -26,8 +27,9 @@ def start_runtime_process(
     port: int,
     env_vars: dict[str, str],
 ) -> subprocess.Popen:
+    venv_bin = str(Path(sys.executable).parent)
     safe_env = {
-        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        "PATH": f"{venv_bin}:{os.environ.get('PATH', '/usr/local/bin:/usr/bin:/bin')}",
         "HOME": str(cwd),
         "PORT": str(port),
         "HOST": "0.0.0.0",
