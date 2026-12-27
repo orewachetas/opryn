@@ -12,13 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.api import auth, deployments, domains, github, metrics, projects
 from app.core.config import get_settings
-from app.core.database import SessionLocal, get_db
+from app.core.database import Base, SessionLocal, engine, get_db
 from app.core.security import decrypt_secret
 from app.models import Deployment, EnvironmentVariable, Project, RuntimeInstance
 from app.services.runtime import find_free_port, start_runtime_process, stop_runtime_process, verify_http_health
 from app.services.storage import get_artifacts_dir
 
 settings = get_settings()
+Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title=settings.app_name,
