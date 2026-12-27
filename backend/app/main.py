@@ -13,7 +13,10 @@ from sqlalchemy.orm import Session
 from app.api import auth, deployments, domains, github, metrics, projects
 from app.core.config import get_settings
 from app.core.database import SessionLocal, get_db
-from app.models import Project, RuntimeInstance
+from app.core.security import decrypt_secret
+from app.models import Deployment, EnvironmentVariable, Project, RuntimeInstance
+from app.services.runtime import find_free_port, start_runtime_process, stop_runtime_process, verify_http_health
+from app.services.storage import get_artifacts_dir
 
 settings = get_settings()
 
@@ -68,24 +71,63 @@ async def subdomain_preview_middleware(request: Request, call_next):
             )
             if not instance:
                 return Response(content="Runtime instance is not running", status_code=503)
-            target_url = f"http://{instance.internal_host}:{instance.internal_port}{request.url.path}"
-            if request.url.query:
-                target_url = f"{target_url}?{request.url.query}"
-            body = await request.body()
-            hop_by_hop = {"host", "content-length", "connection", "keep-alive", "transfer-encoding"}
-            fwd_headers = {k: v for k, v in request.headers.items() if k.lower() not in hop_by_hop}
-            async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
-                upstream = await client.request(
-                    request.method,
-                    target_url,
-                    content=body if body else None,
-                    headers=fwd_headers,
+            async def _forward(inst: RuntimeInstance) -> Response:
+                target_url = f"http://{inst.internal_host}:{inst.internal_port}{request.url.path}"
+                if request.url.query:
+                    target_url = f"{target_url}?{request.url.query}"
+                body = await request.body()
+                hop_by_hop = {"host", "content-length", "connection", "keep-alive", "transfer-encoding"}
+                fwd_headers = {k: v for k, v in request.headers.items() if k.lower() not in hop_by_hop}
+                async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
+                    upstream = await client.request(
+                        request.method,
+                        target_url,
+                        content=body if body else None,
+                        headers=fwd_headers,
+                    )
+                return Response(
+                    content=upstream.content,
+                    status_code=upstream.status_code,
+                    media_type=upstream.headers.get("content-type"),
                 )
-            return Response(
-                content=upstream.content,
-                status_code=upstream.status_code,
-                media_type=upstream.headers.get("content-type"),
-            )
+
+            try:
+                return await _forward(instance)
+            except httpx.ConnectError:
+                # Auto-wake the verified artifact if the local runtime process stopped
+                dep = db.query(Deployment).filter(Deployment.id == project.active_deployment_id).first()
+                if not dep or not dep.image_digest or not project.start_command:
+                    return Response(content="Runtime process is offline and cannot auto-restart.", status_code=502)
+                artifact_dir = get_artifacts_dir() / dep.image_digest.replace("sha256:", "")
+                if not artifact_dir.exists():
+                    return Response(content="Artifact missing; please redeploy.", status_code=502)
+                instance.status = "STOPPED"
+                env_rows = db.query(EnvironmentVariable).filter(EnvironmentVariable.project_id == project.id).all()
+                runtime_env = {r.key: decrypt_secret(r.encrypted_value, r.nonce) for r in env_rows if r.scope != "build"}
+                port = find_free_port()
+                start_cmd = project.start_command.replace("$PORT", str(port)).replace("${PORT}", str(port))
+                new_inst = RuntimeInstance(
+                    deployment_id=dep.id,
+                    project_id=project.id,
+                    sandbox_id=f"rt-{dep.id[:8]}",
+                    internal_host="127.0.0.1",
+                    internal_port=port,
+                    status="STARTING",
+                )
+                db.add(new_inst)
+                db.commit()
+                proc = start_runtime_process(new_inst.id, start_cmd, artifact_dir, port, runtime_env)
+                ok, msg = verify_http_health(port, proc, timeout_seconds=10.0)
+                if not ok:
+                    stop_runtime_process(new_inst.id)
+                    new_inst.status = "CRASHED"
+                    db.commit()
+                    return Response(content=f"Failed to wake runtime: {msg}", status_code=502)
+                new_inst.status = "RUNNING"
+                db.commit()
+                return await _forward(new_inst)
+            except httpx.HTTPError as exc:
+                return Response(content=f"Upstream error: {exc}", status_code=502)
         finally:
             try:
                 next(db_gen)
