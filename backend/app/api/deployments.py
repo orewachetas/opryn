@@ -10,14 +10,15 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_owned_deployment, get_owned_project
 from app.core.database import SessionLocal, get_db
-from app.core.security import redact_secrets
-from app.models import Deployment, DeploymentLog, Domain, Project, RepairAttempt, RuntimeInstance, User
+from app.core.security import decrypt_secret, redact_secrets
+from app.models import Deployment, DeploymentLog, Domain, EnvironmentVariable, Project, RepairAttempt, RuntimeInstance, User
 from app.schemas.api import DeploymentDetailOut, DeploymentOut
 from app.services.audit import record_audit
 from app.services.pipeline import run_deployment_pipeline
-from app.services.proxy_sync import remove_proxy_route
+from app.services.proxy_sync import remove_proxy_route, sync_proxy_route
 from app.services.quotas import enforce_deployment_rate_limit
-from app.services.runtime import stop_runtime_process
+from app.services.runtime import find_free_port, is_runtime_alive, start_runtime_process, stop_runtime_process, verify_http_health
+from app.services.storage import get_artifacts_dir
 
 router = APIRouter(tags=["deployments"])
 
@@ -202,6 +203,64 @@ def stop_project_runtime(
     project.status = "STOPPED"
     db.commit()
     return {"status": "stopped", "stopped_instances": len(instances)}
+
+
+@router.post("/api/projects/{project_id}/start")
+def start_project_runtime(
+    project: Project = Depends(get_owned_project),
+    db: Session = Depends(get_db),
+):
+    """Start (or wake) the active verified deployment without rebuilding."""
+    if not project.active_deployment_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No verified deployment to start")
+    dep = db.query(Deployment).filter(Deployment.id == project.active_deployment_id).first()
+    if not dep or not dep.image_digest or not project.start_command:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Active deployment has no runnable artifact")
+
+    artifact_dir = get_artifacts_dir() / dep.image_digest.replace("sha256:", "")
+    if not artifact_dir.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Artifact directory missing; please redeploy")
+
+    existing = (
+        db.query(RuntimeInstance)
+        .filter(RuntimeInstance.deployment_id == dep.id, RuntimeInstance.status == "RUNNING")
+        .first()
+    )
+    if existing and is_runtime_alive(existing.id):
+        project.status = "LIVE"
+        db.commit()
+        return {"status": "live", "port": existing.internal_port}
+
+    env_rows = db.query(EnvironmentVariable).filter(EnvironmentVariable.project_id == project.id).all()
+    runtime_env = {r.key: decrypt_secret(r.encrypted_value, r.nonce) for r in env_rows if r.scope != "build"}
+
+    port = find_free_port()
+    start_cmd = project.start_command.replace("$PORT", str(port)).replace("${PORT}", str(port))
+    inst = RuntimeInstance(
+        deployment_id=dep.id,
+        project_id=project.id,
+        sandbox_id=f"rt-{dep.id[:8]}",
+        internal_host="127.0.0.1",
+        internal_port=port,
+        status="STARTING",
+    )
+    db.add(inst)
+    db.commit()
+
+    proc = start_runtime_process(inst.id, start_cmd, artifact_dir, port, runtime_env)
+    ok, msg = verify_http_health(port, proc, timeout_seconds=10.0)
+    if not ok:
+        stop_runtime_process(inst.id)
+        inst.status = "CRASHED"
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=msg)
+
+    inst.status = "RUNNING"
+    project.status = "LIVE"
+    for dom in db.query(Domain).filter(Domain.project_id == project.id).all():
+        sync_proxy_route(dom.hostname, inst.internal_host, inst.internal_port)
+    db.commit()
+    return {"status": "live", "port": port}
 
 
 @router.post("/api/projects/{project_id}/suspend")

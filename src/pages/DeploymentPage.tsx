@@ -7,13 +7,14 @@ import {
   getDeploymentDetail,
   getProject,
   listDeployments,
+  startProject,
   stopProject,
   triggerDeployment,
   type Deployment,
   type DeploymentDetail,
   type Project,
 } from '../lib/api';
-import { CheckCircle, ExternalLink, Terminal, ArrowLeft, RotateCcw, XCircle, Square } from 'lucide-react';
+import { CheckCircle, ExternalLink, Terminal, ArrowLeft, RotateCcw, XCircle, Square, Play } from 'lucide-react';
 
 const ACTIVE_STATUSES = new Set(['QUEUED', 'ANALYZING', 'BUILDING', 'REPAIRING', 'VERIFYING', 'DEPLOYING']);
 
@@ -82,6 +83,12 @@ export default function DeploymentPage() {
     await refresh();
   };
 
+  const handleStart = async () => {
+    if (!id) return;
+    await startProject(id);
+    await refresh();
+  };
+
   if (loading) {
     return (
       <DashboardLayout>
@@ -132,6 +139,14 @@ export default function DeploymentPage() {
             </div>
           </div>
           <div className="flex items-center gap-3 flex-wrap">
+            {project.status === 'STOPPED' && (
+              <button
+                onClick={handleStart}
+                className="flex items-center gap-1 bg-green-500/15 text-green-400 border border-green-500/30 px-3 py-2 rounded-md text-sm font-medium hover:bg-green-500/25 transition-colors"
+              >
+                <Play className="w-3.5 h-3.5" /> Start
+              </button>
+            )}
             {project.status === 'LIVE' && (
               <a
                 href={`http://${project.slug}.localhost:8000/`}
@@ -148,6 +163,14 @@ export default function DeploymentPage() {
                 className="flex items-center gap-1 bg-red-500/10 text-red-400 border border-red-500/30 px-3 py-2 rounded-md text-sm font-medium hover:bg-red-500/20"
               >
                 <XCircle className="w-4 h-4" /> Cancel
+              </button>
+            )}
+            {project.status === 'STOPPED' && (
+              <button
+                onClick={handleStart}
+                className="flex items-center gap-1 bg-green-500/15 text-green-400 border border-green-500/30 px-3 py-2 rounded-md text-sm font-medium hover:bg-green-500/25 transition-colors"
+              >
+                <Play className="w-3.5 h-3.5" /> Start
               </button>
             )}
             {project.status === 'LIVE' && (

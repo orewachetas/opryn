@@ -6,6 +6,9 @@ export type ProjectStatus =
   | 'VERIFYING'
   | 'DEPLOYING'
   | 'LIVE'
+  | 'STOPPED'
+  | 'SUSPENDED'
+  | 'AWAITING_APPROVAL'
   | 'FAILED'
   | 'CANCELLED';
 
@@ -220,6 +223,12 @@ export async function uploadProjectZip(projectId: string, file: File): Promise<P
 
 export async function stopProject(projectId: string): Promise<{ status: string; stopped_instances: number }> {
   return request<{ status: string; stopped_instances: number }>(`/api/projects/${projectId}/stop`, {
+    method: 'POST',
+  });
+}
+
+export async function startProject(projectId: string): Promise<{ status: string; port: number }> {
+  return request<{ status: string; port: number }>(`/api/projects/${projectId}/start`, {
     method: 'POST',
   });
 }

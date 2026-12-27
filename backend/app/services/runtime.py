@@ -41,9 +41,15 @@ def start_runtime_process(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        start_new_session=True,
     )
     _RUNNING_PROCS[runtime_id] = proc
     return proc
+
+
+def is_runtime_alive(runtime_id: str) -> bool:
+    proc = _RUNNING_PROCS.get(runtime_id)
+    return proc is not None and proc.poll() is None
 
 
 def stop_runtime_process(runtime_id: str) -> None:
