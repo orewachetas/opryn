@@ -4,17 +4,21 @@ import { useParams, Link } from 'react-router-dom';
 import {
   approveRepair,
   cancelDeployment,
+  deleteEnvVar,
   getDeploymentDetail,
   getProject,
   listDeployments,
+  listEnvVars,
   startProject,
   stopProject,
   triggerDeployment,
+  upsertEnvVar,
   type Deployment,
   type DeploymentDetail,
+  type EnvVar,
   type Project,
 } from '../lib/api';
-import { CheckCircle, ExternalLink, Terminal, ArrowLeft, RotateCcw, XCircle, Square, Play } from 'lucide-react';
+import { CheckCircle, ExternalLink, Terminal, ArrowLeft, RotateCcw, XCircle, Square, Play, Trash2 } from 'lucide-react';
 
 const ACTIVE_STATUSES = new Set(['QUEUED', 'ANALYZING', 'BUILDING', 'REPAIRING', 'VERIFYING', 'DEPLOYING']);
 
@@ -23,15 +27,19 @@ export default function DeploymentPage() {
   const [project, setProject] = useState<Project | null>(null);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [detail, setDetail] = useState<DeploymentDetail | null>(null);
+  const [envVars, setEnvVars] = useState<EnvVar[]>([]);
+  const [newEnvKey, setNewEnvKey] = useState('');
+  const [newEnvVal, setNewEnvVal] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!id) return;
     try {
-      const [proj, deps] = await Promise.all([getProject(id), listDeployments(id)]);
+      const [proj, deps, envs] = await Promise.all([getProject(id), listDeployments(id), listEnvVars(id)]);
       setProject(proj);
       setDeployments(deps);
+      setEnvVars(envs);
       if (deps.length > 0) {
         const d = await getDeploymentDetail(deps[0].id);
         setDetail(d);
@@ -293,6 +301,69 @@ export default function DeploymentPage() {
                 ))}
               </div>
             )}
+
+            <div className="bg-card border border-border/50 rounded-xl p-6 shadow-sm space-y-4">
+              <h2 className="text-sm font-bold text-muted-foreground uppercase tracking-wider">
+                Environment Variables (Encrypted)
+              </h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!id || !newEnvKey.trim()) return;
+                  await upsertEnvVar(id, newEnvKey.trim(), newEnvVal, 'runtime');
+                  setNewEnvKey('');
+                  setNewEnvVal('');
+                  await refresh();
+                }}
+                className="grid sm:grid-cols-5 gap-2"
+              >
+                <input
+                  type="text"
+                  placeholder="KEY_NAME"
+                  value={newEnvKey}
+                  onChange={(e) => setNewEnvKey(e.target.value)}
+                  className="sm:col-span-2 bg-background border border-border rounded-md px-3 py-1.5 text-xs font-mono"
+                />
+                <input
+                  type="password"
+                  placeholder="Secret value"
+                  value={newEnvVal}
+                  onChange={(e) => setNewEnvVal(e.target.value)}
+                  className="sm:col-span-2 bg-background border border-border rounded-md px-3 py-1.5 text-xs font-mono"
+                />
+                <button
+                  type="submit"
+                  className="bg-primary text-primary-foreground px-3 py-1.5 rounded-md text-xs font-medium hover:bg-primary/90"
+                >
+                  Save
+                </button>
+              </form>
+              {envVars.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No environment variables configured.</p>
+              ) : (
+                <div className="divide-y divide-border/50">
+                  {envVars.map((ev) => (
+                    <div key={ev.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                      <span className="text-foreground">{ev.key}</span>
+                      <div className="flex items-center gap-3">
+                        <span className="text-muted-foreground">{ev.masked_value}</span>
+                        <button
+                          onClick={async () => {
+                            if (!id) return;
+                            await deleteEnvVar(id, ev.key);
+                            await refresh();
+                          }}
+                          className="text-muted-foreground hover:text-red-400"
+                          title="Delete"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
