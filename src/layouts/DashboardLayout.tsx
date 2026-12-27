@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LayoutDashboard, Folder, Rocket, Activity, Settings, BookOpen, LogOut, GitBranch } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { devLogin, getMe, logout, type User } from '../lib/api';
+import { devLogin, getAuthProviders, getMe, logout, type User } from '../lib/api';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
@@ -12,10 +12,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [username, setUsername] = useState('developer');
   const [authError, setAuthError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [githubConfigured, setGithubConfigured] = useState(true);
 
   useEffect(() => {
-    getMe().then((u) => {
+    Promise.all([getMe(), getAuthProviders()]).then(([u, providers]) => {
       setUser(u);
+      setGithubConfigured(providers.github_configured);
       setAuthChecked(true);
     });
   }, []);
@@ -68,13 +70,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </p>
           </div>
 
-          <a
-            href="/api/auth/github/login"
-            className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground px-4 py-2.5 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors"
-          >
-            <GitBranch className="w-4 h-4" />
-            Continue with GitHub
-          </a>
+          {githubConfigured ? (
+            <a
+              href="/api/auth/github/login"
+              className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground px-4 py-2.5 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors"
+            >
+              <GitBranch className="w-4 h-4" />
+              Continue with GitHub
+            </a>
+          ) : (
+            <div className="border border-border/60 bg-muted/30 rounded-md p-3 text-xs text-muted-foreground">
+              GitHub OAuth is not configured yet (add <code className="text-foreground">GITHUB_CLIENT_ID</code> &amp;{' '}
+              <code className="text-foreground">GITHUB_CLIENT_SECRET</code> to <code className="text-foreground">backend/.env</code>).
+              Use Local Dev Sign-In below.
+            </div>
+          )}
 
           <div className="relative flex py-2 items-center">
             <div className="flex-grow border-t border-border/60" />

@@ -69,6 +69,15 @@ def _issue_session(db: Session, response: Response, user: User) -> str:
     return raw_token
 
 
+@router.get("/providers")
+def auth_providers():
+    settings = get_settings()
+    return {
+        "github_configured": bool(settings.github_client_id and settings.github_client_secret),
+        "dev_login_enabled": settings.environment == "development",
+    }
+
+
 @router.get("/github/login")
 def github_login():
     settings = get_settings()

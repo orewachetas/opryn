@@ -131,6 +131,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return resp.json() as Promise<T>;
 }
 
+export async function getAuthProviders(): Promise<{ github_configured: boolean; dev_login_enabled: boolean }> {
+  try {
+    return await request<{ github_configured: boolean; dev_login_enabled: boolean }>('/api/auth/providers');
+  } catch {
+    return { github_configured: false, dev_login_enabled: true };
+  }
+}
+
 export async function getMe(): Promise<User | null> {
   try {
     return await request<User>('/api/auth/me');
