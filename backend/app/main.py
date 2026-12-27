@@ -86,11 +86,17 @@ async def subdomain_preview_middleware(request: Request, call_next):
                         content=body if body else None,
                         headers=fwd_headers,
                     )
-                return Response(
+                resp_hop = {"content-length", "transfer-encoding", "content-encoding", "connection"}
+                resp_headers = [(k, v) for k, v in upstream.headers.multi_items() if k.lower() not in resp_hop]
+                out = Response(
                     content=upstream.content,
                     status_code=upstream.status_code,
                     media_type=upstream.headers.get("content-type"),
                 )
+                for k, v in resp_headers:
+                    if k.lower() != "content-type":
+                        out.headers.append(k, v)
+                return out
 
             try:
                 return await _forward(instance)
