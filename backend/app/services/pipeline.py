@@ -105,9 +105,9 @@ def run_deployment_pipeline(
                 clone_url = f"https://github.com/{gh.repo_full_name}.git"
             _append_log(db, deployment.id, f"Cloning {gh.repo_full_name} ({gh.selected_branch})...", secret_values=all_secrets)
             clone_res = sandbox.run_command(
-                f"git clone --depth 1 --branch {gh.selected_branch} --no-recurse-submodules {clone_url} .",
+                f"git -c credential.helper= clone --depth 1 --branch {gh.selected_branch} --no-recurse-submodules {clone_url} .",
                 cwd=work_dir,
-                env={},
+                env={"GIT_TERMINAL_PROMPT": "0"},
                 on_line=lambda line: _append_log(db, deployment.id, line, secret_values=all_secrets),
             )
             if clone_res.exit_code != 0:
