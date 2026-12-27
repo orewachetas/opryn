@@ -6,19 +6,19 @@
 - [x] Verify local toolchain (`python3`, `node`, `npm`, `git` remote)
 - [x] Produce `ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`, `SECURITY.md`, `DEPLOYMENT_PIPELINE.md`, `DATABASE_SCHEMA.md`
 
-## Phase 2: Functional Control Plane (Current)
-- [ ] Backend package structure (`backend/app/...`) with FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2
-- [ ] Normalized database models + initial Alembic migration (Users, Orgs, Memberships, Projects, GitHubRepos, Deployments, BuildJobs, RepairAttempts, Patches, Domains, EnvVars, RuntimeInstances, Logs, AuditEvents, UsageMetrics)
-- [ ] Envelope encryption service for environment variable secrets + log redaction helper
-- [ ] Authentication module (GitHub OAuth flow + secure session cookies + dev sign-in fallback gated by `ENVIRONMENT=development`)
-- [ ] Tenant-scoped CRUD APIs:
+## Phase 2: Functional Control Plane (Completed)
+- [x] Backend package structure (`backend/app/...`) with FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2
+- [x] Normalized database models + initial Alembic migration (Users, Orgs, Memberships, Projects, GitHubRepos, Deployments, BuildJobs, RepairAttempts, Patches, Domains, EnvVars, RuntimeInstances, Logs, AuditEvents, UsageMetrics)
+- [x] Envelope encryption service for environment variable secrets + log redaction helper
+- [x] Authentication module (GitHub OAuth flow + secure session cookies + dev sign-in fallback gated by `ENVIRONMENT=development`)
+- [x] Tenant-scoped CRUD APIs:
   - `/api/auth/*` (login, callback, me, logout)
   - `/api/projects/*` (list, create, get, update, delete, ZIP upload, GitHub import)
   - `/api/projects/{id}/env` (set/list masked/delete env vars)
   - `/api/projects/{id}/deployments` (trigger deploy, list, get, logs, rollback, cancel)
   - `/api/domains/*` (availability check, slugify, reserved check)
-- [ ] Connect frontend (`src/lib/api.ts`, `DashboardPage`, `NewProjectPage`, `DeploymentPage`, `DashboardLayout`) to real backend APIs
-- [ ] Automated backend tests (`pytest`) covering auth, tenant isolation (IDOR prevention), secrets masking, domain slug/reserved validation, and deployment lifecycle
+- [x] Connect frontend (`src/lib/api.ts`, `DashboardPage`, `NewProjectPage`, `DeploymentPage`, `DashboardLayout`) to real backend APIs
+- [x] Automated backend tests (`pytest`) covering auth, tenant isolation (IDOR prevention), secrets masking, domain slug/reserved validation, and deployment lifecycle
 
 ## Phase 3: Basic Deployment Pipeline (React + Vite)
 - [ ] Source ingestion (ZIP extraction with zip-slip protection + GitHub shallow clone)

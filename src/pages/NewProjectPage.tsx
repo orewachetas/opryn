@@ -1,35 +1,121 @@
 import DashboardLayout from '../layouts/DashboardLayout';
-import { useState, useEffect } from 'react';
+import { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { GitBranch, Upload, Terminal, CheckCircle, Loader2 } from 'lucide-react';
-import { createProject } from '../lib/api';
+import { GitBranch, Upload, CheckCircle, Loader2, AlertCircle } from 'lucide-react';
+import {
+  analyzeZip,
+  checkDomain,
+  createProject,
+  triggerDeployment,
+  upsertEnvVar,
+  type DomainCheck,
+} from '../lib/api';
 import { cn } from '../lib/utils';
 
 export default function NewProjectPage() {
   const navigate = useNavigate();
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [analysisStep, setAnalysisStep] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    if (step === 2) {
-      const timer = setInterval(() => {
-        setAnalysisStep(prev => {
-          if (prev >= 4) {
-            clearInterval(timer);
-            setTimeout(() => setStep(3), 800);
-            return prev;
-          }
-          return prev + 1;
-        });
-      }, 1000);
-      return () => clearInterval(timer);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [sourceType, setSourceType] = useState<'github' | 'zip'>('zip');
+  const [repoFullName, setRepoFullName] = useState('');
+  const [branch, setBranch] = useState('main');
+  const [showGithubForm, setShowGithubForm] = useState(false);
+
+  const [name, setName] = useState('');
+  const [subdomain, setSubdomain] = useState('');
+  const [domainCheck, setDomainCheck] = useState<DomainCheck | null>(null);
+  const [runtime, setRuntime] = useState('Python 3.12');
+  const [framework, setFramework] = useState('FastAPI');
+  const [packageManager, setPackageManager] = useState<string | null>(null);
+  const [buildCommand, setBuildCommand] = useState('');
+  const [startCommand, setStartCommand] = useState('');
+  const [port, setPort] = useState('8000');
+  const [detectedEnvKeys, setDetectedEnvKeys] = useState<string[]>([]);
+  const [envValues, setEnvValues] = useState<Record<string, string>>({});
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleZipSelected = async (file: File) => {
+    setError(null);
+    setSourceType('zip');
+    const baseName = file.name.replace(/\.zip$/i, '');
+    setName(baseName);
+    setStep(2);
+    try {
+      const analysis = await analyzeZip(file);
+      setRuntime(analysis.runtime);
+      setFramework(analysis.framework);
+      setPackageManager(analysis.package_manager ?? null);
+      setBuildCommand(analysis.build_command ?? '');
+      setStartCommand(analysis.start_command ?? '');
+      setPort(String(analysis.port || 8000));
+      setDetectedEnvKeys(analysis.detected_env_keys);
+      setWarnings(analysis.warnings);
+
+      const check = await checkDomain(baseName);
+      setSubdomain(check.subdomain);
+      setDomainCheck(check);
+      setStep(3);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ZIP analysis failed');
+      setStep(1);
     }
-  }, [step]);
+  };
+
+  const handleGithubImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSourceType('github');
+    const repoName = repoFullName.split('/').pop() || 'my-app';
+    setName(repoName);
+    const check = await checkDomain(repoName);
+    setSubdomain(check.subdomain);
+    setDomainCheck(check);
+    setStep(3);
+  };
+
+  const handleSubdomainBlur = async () => {
+    if (!subdomain.trim()) return;
+    try {
+      const res = await checkDomain(subdomain);
+      setSubdomain(res.subdomain);
+      setDomainCheck(res);
+    } catch {
+      // ignore transient check errors
+    }
+  };
 
   const handleDeploy = async () => {
+    setError(null);
     setStep(4);
-    const newProject = await createProject({ name: 'Expense Tracker' });
-    navigate(`/project/${newProject.id}`);
+    try {
+      const project = await createProject({
+        name: name.trim() || 'Untitled Project',
+        subdomain: subdomain.trim() || undefined,
+        source_type: sourceType,
+        runtime,
+        framework,
+        package_manager: packageManager,
+        build_command: buildCommand || null,
+        start_command: startCommand || null,
+        port: Number(port) || 8000,
+        repo_full_name: sourceType === 'github' ? repoFullName : undefined,
+        branch,
+      });
+
+      for (const [k, v] of Object.entries(envValues)) {
+        if (v.trim()) {
+          await upsertEnvVar(project.id, k, v.trim(), 'runtime');
+        }
+      }
+
+      await triggerDeployment(project.id);
+      navigate(`/project/${project.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create project');
+      setStep(3);
+    }
   };
 
   const steps = [
@@ -44,122 +130,235 @@ export default function NewProjectPage() {
       <div className="max-w-4xl mx-auto">
         <div className="mb-10">
           <h1 className="text-3xl font-bold tracking-tight mb-2">Deploy new project</h1>
-          <p className="text-muted-foreground">Select a repository or upload your code.</p>
+          <p className="text-muted-foreground">Import a GitHub repository or upload a ZIP archive for autonomous analysis.</p>
         </div>
 
-        {/* Stepper */}
         <div className="flex items-center mb-12">
           {steps.map((s, i) => (
             <div key={s.num} className="flex items-center">
-              <div className={cn(
-                "w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold border transition-colors",
-                step === s.num ? "bg-primary text-primary-foreground border-primary" : 
-                step > s.num ? "bg-primary/20 text-primary border-primary" : "bg-card border-border text-muted-foreground"
-              )}>
+              <div
+                className={cn(
+                  'w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold border transition-colors',
+                  step === s.num
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : step > s.num
+                      ? 'bg-primary/20 text-primary border-primary'
+                      : 'bg-card border-border text-muted-foreground',
+                )}
+              >
                 {step > s.num ? <CheckCircle className="w-5 h-5" /> : s.num}
               </div>
-              <span className={cn(
-                "ml-3 text-sm font-medium",
-                step >= s.num ? "text-foreground" : "text-muted-foreground"
-              )}>
+              <span className={cn('ml-3 text-sm font-medium', step >= s.num ? 'text-foreground' : 'text-muted-foreground')}>
                 {s.title}
               </span>
-              {i < steps.length - 1 && (
-                <div className="w-12 sm:w-24 h-px bg-border mx-4"></div>
-              )}
+              {i < steps.length - 1 && <div className="w-12 sm:w-24 h-px bg-border mx-4" />}
             </div>
           ))}
         </div>
 
+        {error && (
+          <div className="mb-6 border border-red-500/30 bg-red-500/10 text-red-400 rounded-lg p-4 text-sm flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {error}
+          </div>
+        )}
+
         <div className="bg-card border border-border/50 rounded-xl p-8 min-h-[400px]">
           {step === 1 && (
-            <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4">
+            <div className="space-y-6">
               <h2 className="text-xl font-semibold mb-6">Import project</h2>
-              <div className="grid md:grid-cols-3 gap-4">
-                <button onClick={() => setStep(2)} className="flex flex-col items-center justify-center gap-4 p-8 border border-border rounded-lg hover:border-primary/50 hover:bg-muted/30 transition-all text-left">
-                  <GitBranch className="w-8 h-8 mb-2" />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".zip"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleZipSelected(f);
+                }}
+              />
+              <div className="grid md:grid-cols-2 gap-4">
+                <button
+                  onClick={() => setShowGithubForm(true)}
+                  className="flex flex-col items-center justify-center gap-3 p-8 border border-border rounded-lg hover:border-primary/50 hover:bg-muted/30 transition-all"
+                >
+                  <GitBranch className="w-8 h-8" />
                   <span className="font-medium">Connect GitHub</span>
-                  <span className="text-xs text-muted-foreground text-center">Import from a repository</span>
+                  <span className="text-xs text-muted-foreground text-center">Import from a repository & branch</span>
                 </button>
-                <button onClick={() => setStep(2)} className="flex flex-col items-center justify-center gap-4 p-8 border border-border rounded-lg hover:border-primary/50 hover:bg-muted/30 transition-all text-left">
-                  <Upload className="w-8 h-8 mb-2" />
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex flex-col items-center justify-center gap-3 p-8 border border-border rounded-lg hover:border-primary/50 hover:bg-muted/30 transition-all"
+                >
+                  <Upload className="w-8 h-8" />
                   <span className="font-medium">Upload ZIP</span>
-                  <span className="text-xs text-muted-foreground text-center">Upload local source code</span>
-                </button>
-                <button onClick={() => setStep(2)} className="flex flex-col items-center justify-center gap-4 p-8 border border-border rounded-lg hover:border-primary/50 hover:bg-muted/30 transition-all text-left">
-                  <Terminal className="w-8 h-8 mb-2" />
-                  <span className="font-medium">Deploy from CLI</span>
-                  <span className="text-xs text-muted-foreground text-center">Use the project CLI tool</span>
+                  <span className="text-xs text-muted-foreground text-center">Upload local source code for real stack analysis</span>
                 </button>
               </div>
+
+              {showGithubForm && (
+                <form onSubmit={handleGithubImport} className="mt-6 border border-border/60 rounded-lg p-6 space-y-4 bg-background/50">
+                  <div className="grid md:grid-cols-3 gap-4">
+                    <div className="md:col-span-2">
+                      <label className="block text-sm font-medium mb-1">Repository (owner/repo)</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="acme/backend-api"
+                        value={repoFullName}
+                        onChange={(e) => setRepoFullName(e.target.value)}
+                        className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium mb-1">Branch</label>
+                      <input
+                        type="text"
+                        required
+                        value={branch}
+                        onChange={(e) => setBranch(e.target.value)}
+                        className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button type="submit" className="bg-primary text-primary-foreground px-4 py-2 rounded-md text-sm font-medium">
+                      Continue
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
 
           {step === 2 && (
-            <div className="flex flex-col items-center justify-center py-12 animate-in fade-in">
-              <Loader2 className="w-12 h-12 text-primary animate-spin mb-8" />
-              <div className="space-y-4 w-full max-w-sm">
-                {[
-                  'Detecting runtime...',
-                  'Detecting dependencies...',
-                  'Detecting entry point...',
-                  'Generating deployment plan...',
-                ].map((text, i) => (
-                  <div key={i} className={cn(
-                    "flex items-center gap-3 transition-opacity duration-500",
-                    analysisStep >= i ? "opacity-100" : "opacity-0"
-                  )}>
-                    {analysisStep > i ? (
-                      <CheckCircle className="w-5 h-5 text-green-500" />
-                    ) : analysisStep === i ? (
-                      <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
-                    ) : (
-                      <div className="w-5 h-5"></div>
-                    )}
-                    <span className={analysisStep === i ? "text-primary font-medium" : "text-muted-foreground"}>{text}</span>
-                  </div>
-                ))}
-              </div>
+            <div className="flex flex-col items-center justify-center py-16">
+              <Loader2 className="w-12 h-12 text-primary animate-spin mb-4" />
+              <p className="text-sm text-muted-foreground">Extracting archive safely & analyzing runtime, frameworks, and env keys...</p>
             </div>
           )}
 
           {step === 3 && (
-            <div className="animate-in fade-in slide-in-from-bottom-4">
+            <div>
               <h2 className="text-xl font-semibold mb-6">Deployment configuration</h2>
-              <div className="bg-primary/5 border border-primary/20 rounded-lg p-4 mb-8 flex items-start gap-3">
-                <CheckCircle className="w-5 h-5 text-primary mt-0.5" />
-                <div>
-                  <h4 className="font-medium text-primary">Analysis complete</h4>
-                  <p className="text-sm text-muted-foreground">We've automatically detected the settings for your Python FastAPI application.</p>
+
+              {warnings.length > 0 && (
+                <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-4 mb-6 text-sm text-yellow-300">
+                  {warnings.map((w, idx) => (
+                    <div key={idx}>{w}</div>
+                  ))}
                 </div>
-              </div>
+              )}
 
               <div className="space-y-6 max-w-2xl">
-                <div>
-                  <label className="block text-sm font-medium mb-2">Project Name</label>
-                  <input type="text" defaultValue="Expense Tracker" className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50" />
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium mb-2">Project Name</label>
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2">OPRYN Subdomain</label>
+                    <div className="flex items-center">
+                      <input
+                        type="text"
+                        value={subdomain}
+                        onChange={(e) => setSubdomain(e.target.value)}
+                        onBlur={handleSubdomainBlur}
+                        className="w-full bg-background border border-border rounded-l-md px-3 py-2 text-sm font-mono"
+                      />
+                      <span className="bg-muted border border-l-0 border-border rounded-r-md px-3 py-2 text-sm text-muted-foreground font-mono">
+                        .opryn.dev
+                      </span>
+                    </div>
+                    {domainCheck && (
+                      <p className={`text-xs mt-1 ${domainCheck.available ? 'text-green-400' : 'text-red-400'}`}>
+                        {domainCheck.available ? `${domainCheck.hostname} is available` : domainCheck.reason}
+                      </p>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-sm font-medium mb-2">Runtime</label>
-                  <input type="text" defaultValue="Python 3.12" disabled className="w-full bg-muted border border-border rounded-md px-3 py-2 text-sm text-muted-foreground" />
+
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium mb-2">Runtime</label>
+                    <input
+                      type="text"
+                      value={runtime}
+                      onChange={(e) => setRuntime(e.target.value)}
+                      className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2">Framework</label>
+                    <input
+                      type="text"
+                      value={framework}
+                      onChange={(e) => setFramework(e.target.value)}
+                      className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm"
+                    />
+                  </div>
                 </div>
+
                 <div>
                   <label className="block text-sm font-medium mb-2">Build Command</label>
-                  <input type="text" defaultValue="pip install -r requirements.txt" className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/50" />
+                  <input
+                    type="text"
+                    value={buildCommand}
+                    onChange={(e) => setBuildCommand(e.target.value)}
+                    className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm font-mono"
+                  />
                 </div>
+
                 <div className="grid grid-cols-3 gap-4">
                   <div className="col-span-2">
                     <label className="block text-sm font-medium mb-2">Start Command</label>
-                    <input type="text" defaultValue="uvicorn main:app --host 0.0.0.0 --port 8000" className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/50" />
+                    <input
+                      type="text"
+                      value={startCommand}
+                      onChange={(e) => setStartCommand(e.target.value)}
+                      className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm font-mono"
+                    />
                   </div>
                   <div>
                     <label className="block text-sm font-medium mb-2">Port</label>
-                    <input type="text" defaultValue="8000" className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50" />
+                    <input
+                      type="number"
+                      value={port}
+                      onChange={(e) => setPort(e.target.value)}
+                      className="w-full bg-background border border-border rounded-md px-3 py-2 text-sm"
+                    />
                   </div>
                 </div>
+
+                {detectedEnvKeys.length > 0 && (
+                  <div className="border-t border-border/50 pt-4 space-y-3">
+                    <h3 className="text-sm font-medium">Detected Environment Variables (encrypted at rest)</h3>
+                    {detectedEnvKeys.map((k) => (
+                      <div key={k} className="grid grid-cols-3 gap-3 items-center">
+                        <span className="font-mono text-xs text-muted-foreground truncate">{k}</span>
+                        <input
+                          type="password"
+                          placeholder="Enter secret value (optional)"
+                          value={envValues[k] ?? ''}
+                          onChange={(e) => setEnvValues((prev) => ({ ...prev, [k]: e.target.value }))}
+                          className="col-span-2 bg-background border border-border rounded-md px-3 py-1.5 text-sm font-mono"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <div className="pt-4 flex justify-end">
-                  <button onClick={handleDeploy} className="bg-primary text-primary-foreground px-6 py-2 rounded-md font-medium hover:bg-primary/90 transition-colors">
-                    Deploy Project
+                  <button
+                    onClick={handleDeploy}
+                    className="bg-primary text-primary-foreground px-6 py-2 rounded-md font-medium hover:bg-primary/90 transition-colors"
+                  >
+                    Create & Queue Deployment
                   </button>
                 </div>
               </div>
@@ -167,9 +366,9 @@ export default function NewProjectPage() {
           )}
 
           {step === 4 && (
-            <div className="flex flex-col items-center justify-center py-20 animate-in fade-in">
+            <div className="flex flex-col items-center justify-center py-20">
               <Loader2 className="w-12 h-12 text-primary animate-spin mb-4" />
-              <h2 className="text-xl font-semibold">Initializing deployment...</h2>
+              <h2 className="text-xl font-semibold">Creating project & queuing deployment...</h2>
             </div>
           )}
         </div>
