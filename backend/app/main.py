@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api import auth, deployments, domains, github, metrics, projects
 from app.core.config import get_settings
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
 from app.models import Project, RuntimeInstance
 
 settings = get_settings()
@@ -35,6 +35,61 @@ app.include_router(deployments.router)
 app.include_router(domains.router)
 app.include_router(github.router)
 app.include_router(metrics.router)
+
+
+@app.middleware("http")
+async def subdomain_preview_middleware(request: Request, call_next):
+    """Route <slug>.localhost (or <slug>.opryn.dev) directly to the live runtime instance."""
+    host_header = request.headers.get("host", "").split(":")[0].lower()
+    base_domain = settings.opryn_base_domain.lower()
+    slug: str | None = None
+    if host_header.endswith(".localhost") and host_header != "localhost":
+        slug = host_header[: -len(".localhost")]
+    elif host_header.endswith(f".{base_domain}") and host_header not in {base_domain, f"api.{base_domain}"}:
+        slug = host_header[: -(len(base_domain) + 1)]
+
+    if slug:
+        db_gen = app.dependency_overrides.get(get_db, get_db)()
+        db = next(db_gen)
+        try:
+            project = db.query(Project).filter(Project.slug == slug).first()
+            if not project or not project.active_deployment_id:
+                return Response(content="No live deployment for this project", status_code=404)
+            instance = (
+                db.query(RuntimeInstance)
+                .filter(
+                    RuntimeInstance.deployment_id == project.active_deployment_id,
+                    RuntimeInstance.status == "RUNNING",
+                )
+                .first()
+            )
+            if not instance:
+                return Response(content="Runtime instance is not running", status_code=503)
+            target_url = f"http://{instance.internal_host}:{instance.internal_port}{request.url.path}"
+            if request.url.query:
+                target_url = f"{target_url}?{request.url.query}"
+            body = await request.body()
+            hop_by_hop = {"host", "content-length", "connection", "keep-alive", "transfer-encoding"}
+            fwd_headers = {k: v for k, v in request.headers.items() if k.lower() not in hop_by_hop}
+            async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
+                upstream = await client.request(
+                    request.method,
+                    target_url,
+                    content=body if body else None,
+                    headers=fwd_headers,
+                )
+            return Response(
+                content=upstream.content,
+                status_code=upstream.status_code,
+                media_type=upstream.headers.get("content-type"),
+            )
+        finally:
+            try:
+                next(db_gen)
+            except StopIteration:
+                pass
+
+    return await call_next(request)
 
 
 @app.get("/health")

@@ -105,10 +105,14 @@ def test_end_to_end_zip_build_verify_preview_and_stop(pipeline_client):
     assert data["verification_stage"] == "VERIFIED"
     assert data["image_digest"].startswith("sha256:")
 
-    # Verify live HTTP preview proxy responds with the running app's output
+    # Verify live HTTP preview proxy AND *.localhost host routing respond with the running app's output
     preview = c.get("/preview/hello-node-e2e/")
     assert preview.status_code == 200, preview.text
     assert "Hello from OPRYN" in preview.text
+
+    host_routed = c.get("/", headers={"host": "hello-node-e2e.localhost:8000"})
+    assert host_routed.status_code == 200
+    assert "Hello from OPRYN" in host_routed.text
 
     # Cleanly stop the runtime process
     stop_resp = c.post(f"/api/projects/{project['id']}/stop")

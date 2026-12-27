@@ -134,7 +134,7 @@ export default function DeploymentPage() {
           <div className="flex items-center gap-3 flex-wrap">
             {project.status === 'LIVE' && (
               <a
-                href={`/preview/${project.slug}/`}
+                href={`http://${project.slug}.localhost:8000/`}
                 target="_blank"
                 rel="noreferrer"
                 className="text-primary hover:underline flex items-center gap-1 font-medium text-sm"
