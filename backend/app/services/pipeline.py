@@ -6,6 +6,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.security import decrypt_secret, redact_secrets
 from app.models import (
@@ -16,9 +17,11 @@ from app.models import (
     EnvironmentVariable,
     GitHubRepository,
     Project,
+    RepairAttempt,
     RuntimeInstance,
 )
 from app.services.analyzer import analyze_workspace
+from app.services.repair import attempt_autonomous_repair
 from app.services.runtime import find_free_port, start_runtime_process, stop_runtime_process, verify_http_health
 from app.services.sandbox import get_sandbox_provider
 from app.services.storage import (
@@ -47,7 +50,8 @@ def run_deployment_pipeline(
     deployment_id: str,
     session_factory: sessionmaker[Session] = SessionLocal,
 ) -> None:
-    """Execute the full Phase 3 build, artifact digest, runtime boot, and HTTP verification pipeline."""
+    """Execute the build, autonomous repair loop, artifact digest, runtime boot, and HTTP verification pipeline."""
+    settings = get_settings()
     db = session_factory()
     sandbox = get_sandbox_provider()
     new_runtime_id: str | None = None
@@ -96,7 +100,6 @@ def run_deployment_pipeline(
                 f"git clone --depth 1 --branch {gh.selected_branch} --no-recurse-submodules {clone_url} .",
                 cwd=work_dir,
                 env={},
-                timeout_seconds=120,
                 on_line=lambda line: _append_log(db, deployment.id, line, secret_values=all_secrets),
             )
             if clone_res.exit_code != 0:
@@ -123,107 +126,166 @@ def run_deployment_pipeline(
                 secret_values=all_secrets,
             )
 
-        # 3. Install dependencies & Build
-        deployment.status = "BUILDING"
-        project.status = "BUILDING"
-        db.commit()
+        max_attempts = max(1, settings.max_repair_attempts)
+        last_repair: RepairAttempt | None = None
+        verified_runtime: RuntimeInstance | None = None
+        final_digest: str | None = None
 
-        build_job = BuildJob(deployment_id=deployment.id, sandbox_id=f"local-{deployment.id[:8]}", status="RUNNING")
-        db.add(build_job)
-        db.commit()
-
-        if (work_dir / "package.json").is_file() and not (work_dir / "node_modules").exists():
-            pm = project.package_manager or "npm"
-            install_cmd = f"{pm} install --no-audit --no-fund" if pm == "npm" else f"{pm} install"
-            _append_log(db, deployment.id, f"Running: {install_cmd}", secret_values=all_secrets)
-            inst_res = sandbox.run_command(
-                install_cmd,
-                cwd=work_dir,
-                env=build_env,
-                timeout_seconds=240,
-                on_line=lambda line: _append_log(db, deployment.id, line, secret_values=all_secrets),
-            )
-            if inst_res.exit_code != 0:
-                build_job.status = "FAILED"
-                build_job.exit_code = inst_res.exit_code
-                build_job.duration_ms = inst_res.duration_ms
+        for attempt in range(max_attempts + 1):
+            failure_context = ""
+            try:
+                # 3. Install dependencies & Build
+                deployment.status = "BUILDING"
+                project.status = "BUILDING"
                 db.commit()
-                raise RuntimeError(f"Dependency install failed (exit {inst_res.exit_code})")
 
-        if project.build_command:
-            _append_log(db, deployment.id, f"Running build: {project.build_command}", secret_values=all_secrets)
-            build_res = sandbox.run_command(
-                project.build_command,
-                cwd=work_dir,
-                env=build_env,
-                timeout_seconds=240,
-                on_line=lambda line: _append_log(db, deployment.id, line, secret_values=all_secrets),
-            )
-            build_job.exit_code = build_res.exit_code
-            build_job.duration_ms = build_res.duration_ms
-            if build_res.exit_code != 0:
-                build_job.status = "FAILED"
+                build_job = BuildJob(deployment_id=deployment.id, sandbox_id=f"local-{deployment.id[:8]}", status="RUNNING")
+                db.add(build_job)
                 db.commit()
-                raise RuntimeError(f"Build failed (exit {build_res.exit_code})")
 
-        build_job.status = "DONE"
-        db.commit()
+                if (work_dir / "package.json").is_file() and not (work_dir / "node_modules").exists():
+                    pm = project.package_manager or "npm"
+                    install_cmd = f"{pm} install --no-audit --no-fund" if pm == "npm" else f"{pm} install"
+                    _append_log(db, deployment.id, f"Running: {install_cmd}", secret_values=all_secrets)
+                    inst_res = sandbox.run_command(
+                        install_cmd,
+                        cwd=work_dir,
+                        env=build_env,
+                        on_line=lambda line: _append_log(db, deployment.id, line, secret_values=all_secrets),
+                    )
+                    if inst_res.exit_code != 0:
+                        build_job.status = "FAILED"
+                        build_job.exit_code = inst_res.exit_code
+                        build_job.duration_ms = inst_res.duration_ms
+                        db.commit()
+                        failure_context = inst_res.output
+                        raise RuntimeError(f"Dependency install failed (exit {inst_res.exit_code})")
 
-        # 4. Create immutable artifact digest
-        digest = compute_directory_digest(work_dir)
-        artifact_dir = get_artifacts_dir() / digest.replace("sha256:", "")
-        if not artifact_dir.exists():
-            shutil.copytree(work_dir, artifact_dir)
-        deployment.image_digest = digest
-        deployment.verification_stage = "BUILD_OK"
-        db.commit()
-        _append_log(db, deployment.id, f"Created immutable artifact {digest}", secret_values=all_secrets)
+                if project.build_command:
+                    _append_log(db, deployment.id, f"Running build: {project.build_command}", secret_values=all_secrets)
+                    build_res = sandbox.run_command(
+                        project.build_command,
+                        cwd=work_dir,
+                        env=build_env,
+                        on_line=lambda line: _append_log(db, deployment.id, line, secret_values=all_secrets),
+                    )
+                    build_job.exit_code = build_res.exit_code
+                    build_job.duration_ms = build_res.duration_ms
+                    if build_res.exit_code != 0:
+                        build_job.status = "FAILED"
+                        db.commit()
+                        failure_context = build_res.output
+                        raise RuntimeError(f"Build failed (exit {build_res.exit_code})")
 
-        # 5. Start runtime & verify HTTP health
-        deployment.status = "VERIFYING"
-        project.status = "VERIFYING"
-        db.commit()
+                build_job.status = "DONE"
+                db.commit()
 
-        if not project.start_command:
-            raise RuntimeError("No start command configured for this project.")
+                # 4. Create immutable artifact digest
+                digest = compute_directory_digest(work_dir)
+                artifact_dir = get_artifacts_dir() / digest.replace("sha256:", "")
+                if not artifact_dir.exists():
+                    shutil.copytree(work_dir, artifact_dir)
+                final_digest = digest
+                deployment.image_digest = digest
+                deployment.verification_stage = "BUILD_OK"
+                db.commit()
+                _append_log(db, deployment.id, f"Created immutable artifact {digest}", secret_values=all_secrets)
 
-        port = find_free_port()
-        start_cmd = project.start_command.replace("$PORT", str(port)).replace("${PORT}", str(port))
-        runtime_instance = RuntimeInstance(
-            deployment_id=deployment.id,
-            project_id=project.id,
-            sandbox_id=f"rt-{deployment.id[:8]}",
-            internal_host="127.0.0.1",
-            internal_port=port,
-            status="STARTING",
-        )
-        db.add(runtime_instance)
-        db.commit()
-        new_runtime_id = runtime_instance.id
+                # 5. Start runtime & verify HTTP health
+                deployment.status = "VERIFYING"
+                project.status = "VERIFYING"
+                db.commit()
 
-        _append_log(
-            db,
-            deployment.id,
-            f"Starting runtime on port {port}: {start_cmd}",
-            stream="runtime",
-            secret_values=all_secrets,
-        )
-        proc = start_runtime_process(runtime_instance.id, start_cmd, artifact_dir, port, runtime_env)
-        ok, health_msg = verify_http_health(port, proc, timeout_seconds=15.0)
-        if not ok:
-            stop_runtime_process(runtime_instance.id)
-            runtime_instance.status = "CRASHED"
-            db.commit()
-            raise RuntimeError(f"Runtime verification failed: {health_msg}")
+                if not project.start_command:
+                    raise RuntimeError("No start command configured for this project.")
 
-        _append_log(db, deployment.id, f"Verification passed: {health_msg}", stream="verify", secret_values=all_secrets)
+                port = find_free_port()
+                start_cmd = project.start_command.replace("$PORT", str(port)).replace("${PORT}", str(port))
+                runtime_instance = RuntimeInstance(
+                    deployment_id=deployment.id,
+                    project_id=project.id,
+                    sandbox_id=f"rt-{deployment.id[:8]}",
+                    internal_host="127.0.0.1",
+                    internal_port=port,
+                    status="STARTING",
+                )
+                db.add(runtime_instance)
+                db.commit()
+                new_runtime_id = runtime_instance.id
+
+                _append_log(
+                    db,
+                    deployment.id,
+                    f"Starting runtime on port {port}: {start_cmd}",
+                    stream="runtime",
+                    secret_values=all_secrets,
+                )
+                proc = start_runtime_process(runtime_instance.id, start_cmd, artifact_dir, port, runtime_env)
+                ok, health_msg = verify_http_health(port, proc, timeout_seconds=10.0)
+                if not ok:
+                    stop_runtime_process(runtime_instance.id)
+                    runtime_instance.status = "CRASHED"
+                    db.commit()
+                    new_runtime_id = None
+                    failure_context = health_msg
+                    raise RuntimeError(f"Runtime verification failed: {health_msg}")
+
+                _append_log(db, deployment.id, f"Verification passed: {health_msg}", stream="verify", secret_values=all_secrets)
+                verified_runtime = runtime_instance
+                if last_repair is not None:
+                    last_repair.verification_result = "RESOLVED"
+                    db.commit()
+                break
+
+            except Exception as attempt_exc:
+                err_msg = failure_context or str(attempt_exc)
+                _append_log(db, deployment.id, f"Attempt {attempt + 1} failed: {attempt_exc}", stream="repair", level="warn", secret_values=all_secrets)
+
+                if attempt >= max_attempts:
+                    if last_repair is not None:
+                        last_repair.verification_result = "UNRESOLVED"
+                        db.commit()
+                    raise
+
+                deployment.status = "REPAIRING"
+                project.status = "REPAIRING"
+                db.commit()
+
+                outcome = attempt_autonomous_repair(
+                    db,
+                    deployment_id=deployment.id,
+                    project=project,
+                    work_dir=work_dir,
+                    attempt_number=attempt + 1,
+                    error_text=err_msg,
+                    secret_values=all_secrets,
+                )
+                if not outcome.attempted:
+                    raise
+
+                last_repair = outcome.repair_attempt
+                _append_log(
+                    db,
+                    deployment.id,
+                    f"AI Repair #{attempt + 1}: {outcome.message}",
+                    stream="repair",
+                    secret_values=all_secrets,
+                )
+                if outcome.requires_approval:
+                    deployment.status = "AWAITING_APPROVAL"
+                    project.status = "AWAITING_APPROVAL"
+                    db.commit()
+                    return
+
+        if verified_runtime is None or final_digest is None:
+            raise RuntimeError("Deployment failed without a verified runtime.")
 
         # 6. Promote deployment & stop older instances
         old_instances = (
             db.query(RuntimeInstance)
             .filter(
                 RuntimeInstance.project_id == project.id,
-                RuntimeInstance.id != runtime_instance.id,
+                RuntimeInstance.id != verified_runtime.id,
                 RuntimeInstance.status == "RUNNING",
             )
             .all()
@@ -232,7 +294,7 @@ def run_deployment_pipeline(
             stop_runtime_process(old.id)
             old.status = "STOPPED"
 
-        runtime_instance.status = "RUNNING"
+        verified_runtime.status = "RUNNING"
         deployment.status = "LIVE"
         deployment.verification_stage = "VERIFIED"
         deployment.finished_at = datetime.now(timezone.utc)

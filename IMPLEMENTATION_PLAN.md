@@ -26,22 +26,22 @@
 - [x] Build runner + immutable SHA-256 artifact storage + local runtime adapter
 - [x] Real build/runtime/verify log capture, SSE streaming, `/preview/{slug}` proxy, and stop/cancel controls
 
-## Phase 4: Sandbox Infrastructure
-- [ ] Sandbox interface (`SandboxProvider`: `FirecrackerProvider`, `GVisorProvider`, `LocalDevSandboxProvider`)
-- [ ] Resource limits (CPU, RAM, disk quota, PID limit, execution timeout)
-- [ ] Network egress restrictions & metadata IP blocking
+## Phase 4: Sandbox Infrastructure (Completed)
+- [x] Sandbox interface (`SandboxProvider`: `FirecrackerSandboxProvider`, `GVisorSandboxProvider`, `LocalDevSandboxProvider`)
+- [x] Resource limits (`SandboxLimits`: CPU, RAM, disk quota, PID limit, execution timeout)
+- [x] SSRF & private-IP/metadata egress validation (`validate_outbound_host`) + patch path traversal guard (`is_safe_relative_path`)
 
 ## Phase 5: Backend Support (Node/Express & Python/FastAPI/Flask)
 - [ ] Dynamic port injection (`PORT`), `0.0.0.0` binding verification
 - [ ] Process health checks & crash-loop detection
 - [ ] Start/stop/restart runtime management
 
-## Phase 6: Autonomous AI Repair Engine
-- [ ] Failure log & stack-trace parser
-- [ ] Deterministic deployment-config fixers (bind host, port env, start command, missing deps)
-- [ ] Bounded LLM patch generator (max 3 attempts, prompt-injection isolation, secret redaction)
-- [ ] Repair classification (`A` config, `B` deps, `C` code bug, `D` business logic, `E` security)
-- [ ] Patch diff viewer & approval workflow in `DeploymentPage`
+## Phase 6: Autonomous AI Repair Engine (Completed)
+- [x] Failure log & stack-trace parser
+- [x] Deterministic deployment-config fixers (bind host `0.0.0.0`, `$PORT` env injection, start command, missing Python/Node deps)
+- [x] Bounded LLM patch generator (max 3 attempts, prompt-injection isolation, secret redaction, path traversal checks)
+- [x] Repair classification (`A` config, `B` deps, `C` code bug, `D` business logic, `E` security)
+- [x] Patch diff viewer & approval workflow in `DeploymentPage` + `/repairs/{id}/approve` endpoint
 
 ## Phase 7: Verification & Domain System (`*.opryn.dev`)
 - [ ] HTTP & Playwright smoke verification runner

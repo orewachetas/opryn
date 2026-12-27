@@ -201,6 +201,12 @@ export async function stopProject(projectId: string): Promise<{ status: string; 
   });
 }
 
+export async function approveRepair(deploymentId: string, repairId: string): Promise<Deployment> {
+  return request<Deployment>(`/api/deployments/${deploymentId}/repairs/${repairId}/approve`, {
+    method: 'POST',
+  });
+}
+
 export async function checkDomain(subdomain: string): Promise<DomainCheck> {
   return request<DomainCheck>(`/api/domains/check?subdomain=${encodeURIComponent(subdomain)}`);
 }

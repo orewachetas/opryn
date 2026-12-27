@@ -2,6 +2,7 @@ import DashboardLayout from '../layouts/DashboardLayout';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
+  approveRepair,
   cancelDeployment,
   getDeploymentDetail,
   getProject,
@@ -234,18 +235,37 @@ export default function DeploymentPage() {
                 <h2 className="text-sm font-bold text-muted-foreground uppercase tracking-wider">Autonomous AI Repairs</h2>
                 {detail.repair_attempts.map((ra) => (
                   <div key={ra.id} className="border border-border/50 rounded-lg p-4 bg-background space-y-2">
-                    <div className="flex justify-between text-sm font-medium">
-                      <span>Attempt #{ra.attempt_number} · Class {ra.classification}</span>
-                      <span className="text-xs text-muted-foreground">{ra.status}</span>
+                    <div className="flex justify-between items-center text-sm font-medium">
+                      <span>
+                        Attempt #{ra.attempt_number} · Class {ra.classification} · {Math.round(ra.confidence * 100)}% confidence
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {ra.status} {ra.verification_result ? `(${ra.verification_result})` : ''}
+                      </span>
                     </div>
+                    <p className="text-xs text-red-400">{ra.error_description}</p>
                     <p className="text-xs text-muted-foreground">{ra.root_cause}</p>
                     {ra.patches.map((p) => (
-                      <pre key={p.id} className="bg-[#0d1117] p-3 rounded text-xs font-mono overflow-x-auto text-green-300">
-                        {p.file_path}
-                        {'\n'}
-                        {p.diff}
-                      </pre>
+                      <div key={p.id} className="space-y-1">
+                        <p className="text-xs text-foreground">{p.explanation}</p>
+                        <pre className="bg-[#0d1117] p-3 rounded text-xs font-mono overflow-x-auto text-green-300">
+                          {p.file_path}
+                          {'\n'}
+                          {p.diff}
+                        </pre>
+                      </div>
                     ))}
+                    {ra.status === 'AWAITING_APPROVAL' && (
+                      <button
+                        onClick={async () => {
+                          await approveRepair(detail.id, ra.id);
+                          await refresh();
+                        }}
+                        className="mt-2 bg-primary text-primary-foreground px-3 py-1.5 rounded text-xs font-medium"
+                      >
+                        Approve Patch
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

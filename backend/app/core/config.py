@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     workspace_root: str = str(Path(__file__).resolve().parents[2] / "workspaces")
     max_zip_bytes: int = 50 * 1024 * 1024  # 50 MB
 
+    sandbox_mode: str = "local_dev"  # local_dev | gvisor | firecracker
+    max_repair_attempts: int = 3
+    llm_api_key: str = ""
+    llm_model: str = "gpt-4o-mini"
+
 
 @lru_cache
 def get_settings() -> Settings:

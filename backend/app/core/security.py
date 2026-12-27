@@ -3,9 +3,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import os
 import re
 import secrets
+from pathlib import Path
 from typing import Iterable
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -68,3 +70,28 @@ def generate_session_token() -> str:
 def hash_token(token: str) -> str:
     secret = get_settings().opryn_master_key.encode("utf-8")
     return hmac.new(secret, token.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def is_safe_relative_path(base_dir: Path, rel_path: str) -> Path | None:
+    """Ensure a relative path resolves strictly inside base_dir (blocks path traversal)."""
+    if not rel_path or rel_path.startswith("/") or "\x00" in rel_path:
+        return None
+    candidate = (base_dir / rel_path).resolve()
+    base_resolved = base_dir.resolve()
+    if candidate == base_resolved or str(candidate).startswith(str(base_resolved) + os.sep):
+        return candidate
+    return None
+
+
+def validate_outbound_host(host: str) -> tuple[bool, str | None]:
+    """Block SSRF targets: loopback, private RFC1918 CIDRs, link-local, and cloud metadata."""
+    cleaned = host.strip().lower()
+    if cleaned in {"localhost", "metadata.google.internal"}:
+        return False, f"Outbound access to '{cleaned}' is blocked."
+    try:
+        ip = ipaddress.ip_address(cleaned)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+            return False, f"Outbound access to non-public IP '{cleaned}' is blocked."
+    except ValueError:
+        pass
+    return True, None

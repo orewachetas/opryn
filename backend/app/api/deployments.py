@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_owned_deployment, get_owned_project
 from app.core.database import SessionLocal, get_db
 from app.core.security import redact_secrets
-from app.models import Deployment, DeploymentLog, Project, RuntimeInstance, User
+from app.models import Deployment, DeploymentLog, Project, RepairAttempt, RuntimeInstance, User
 from app.schemas.api import DeploymentDetailOut, DeploymentOut
 from app.services.audit import record_audit
 from app.services.pipeline import run_deployment_pipeline
@@ -197,3 +197,24 @@ def stop_project_runtime(
     project.status = "STOPPED"
     db.commit()
     return {"status": "stopped", "stopped_instances": len(instances)}
+
+
+@router.post("/api/deployments/{deployment_id}/repairs/{repair_id}/approve", response_model=DeploymentOut)
+def approve_repair(
+    deployment: Deployment = Depends(get_owned_deployment),
+    repair_id: str = "",
+    db: Session = Depends(get_db),
+):
+    ra = (
+        db.query(RepairAttempt)
+        .filter(RepairAttempt.id == repair_id, RepairAttempt.deployment_id == deployment.id)
+        .first()
+    )
+    if not ra:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repair attempt not found")
+    ra.status = "APPROVED"
+    for patch in ra.patches:
+        patch.approved = True
+    db.commit()
+    db.refresh(deployment)
+    return deployment
