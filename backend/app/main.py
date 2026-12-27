@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
 import re
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from app.api import auth, deployments, domains, github, metrics, projects
@@ -141,3 +144,21 @@ async def preview_proxy(slug: str, request: Request, path: str = "", db: Session
         )
         content = html.encode("utf-8")
     return Response(content=content, status_code=upstream.status_code, media_type=ctype or None)
+
+
+# Serve built React frontend (dist/) when present on the server (single-origin production mode)
+_FRONTEND_DIST = Path(__file__).resolve().parents[2] / "dist"
+if not _FRONTEND_DIST.is_dir():
+    _FRONTEND_DIST = Path(__file__).resolve().parents[1] / "dist"
+
+if _FRONTEND_DIST.is_dir():
+    _assets_dir = _FRONTEND_DIST / "assets"
+    if _assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="frontend-assets")
+
+    @app.get("/{full_path:path}")
+    async def serve_spa(full_path: str):
+        candidate = (_FRONTEND_DIST / full_path).resolve()
+        if full_path and str(candidate).startswith(str(_FRONTEND_DIST.resolve())) and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(_FRONTEND_DIST / "index.html")

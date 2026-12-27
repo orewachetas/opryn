@@ -16,7 +16,7 @@
   respond "Application not found or stopped" 404
 }
 
-# OPRYN Control Plane API
-api.opryn.dev {
+# OPRYN Main App & Control Plane API
+opryn.dev, api.opryn.dev {
   reverse_proxy control-plane:8000
 }
