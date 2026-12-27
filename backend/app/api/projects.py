@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import io
 import shutil
 import tempfile
-import zipfile
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
@@ -33,6 +31,7 @@ from app.schemas.api import (
 from app.services.analyzer import analyze_workspace
 from app.services.audit import record_audit
 from app.services.domains import allocate_unique_subdomain, build_hostname, validate_subdomain
+from app.services.storage import extract_zip_safely, get_project_source_dir
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -166,42 +165,33 @@ async def analyze_zip_upload(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only .zip archives are supported")
 
     raw = await file.read()
-    if len(raw) > settings.max_zip_bytes:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="ZIP archive exceeds 50MB limit")
-
     tmp_dir = Path(tempfile.mkdtemp(prefix="opryn_analyze_"))
     try:
-        try:
-            zf = zipfile.ZipFile(io.BytesIO(raw))
-        except zipfile.BadZipFile as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid ZIP archive") from exc
-
-        total_uncompressed = 0
-        with zf:
-            for info in zf.infolist():
-                if info.is_dir():
-                    continue
-                total_uncompressed += info.file_size
-                if total_uncompressed > settings.max_zip_bytes * 4:
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Archive expands beyond safe limit")
-                # Zip-slip protection
-                target = (tmp_dir / info.filename).resolve()
-                if not str(target).startswith(str(tmp_dir.resolve())):
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsafe path in ZIP archive")
-                # Reject symlinks
-                if (info.external_attr >> 16) & 0o170000 == 0o120000:
-                    continue
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(info) as src, open(target, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
-
-        # If archive has a single top-level directory, unwrap it for analysis
-        entries = [p for p in tmp_dir.iterdir() if p.name != "__MACOSX"]
-        analysis_root = entries[0] if len(entries) == 1 and entries[0].is_dir() else tmp_dir
-        res = analyze_workspace(analysis_root)
+        extract_zip_safely(raw, tmp_dir, settings.max_zip_bytes)
+        res = analyze_workspace(tmp_dir)
         return AnalysisResultOut(**res.__dict__)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+@router.post("/{project_id}/upload-zip", response_model=ProjectOut)
+async def upload_project_zip(
+    file: UploadFile = File(...),
+    project: Project = Depends(get_owned_project),
+    db: Session = Depends(get_db),
+):
+    """Persist an uploaded ZIP archive into the project's source workspace."""
+    settings = get_settings()
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only .zip archives are supported")
+
+    raw = await file.read()
+    source_dir = get_project_source_dir(project.id)
+    extract_zip_safely(raw, source_dir, settings.max_zip_bytes)
+    project.source_type = "zip"
+    db.commit()
+    db.refresh(project)
+    return _to_project_out(project)
 
 
 @router.get("/{project_id}", response_model=ProjectOut)

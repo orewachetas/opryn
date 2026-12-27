@@ -20,11 +20,11 @@
 - [x] Connect frontend (`src/lib/api.ts`, `DashboardPage`, `NewProjectPage`, `DeploymentPage`, `DashboardLayout`) to real backend APIs
 - [x] Automated backend tests (`pytest`) covering auth, tenant isolation (IDOR prevention), secrets masking, domain slug/reserved validation, and deployment lifecycle
 
-## Phase 3: Basic Deployment Pipeline (React + Vite)
-- [ ] Source ingestion (ZIP extraction with zip-slip protection + GitHub shallow clone)
-- [ ] Static codebase analyzer (React + Vite, Next.js, Node/Express, Python/FastAPI/Flask detection)
-- [ ] Build runner + artifact storage + local/container runtime adapter
-- [ ] Real build log capture & SSE streaming to `DeploymentPage`
+## Phase 3: Basic Deployment Pipeline (Completed)
+- [x] Source ingestion (ZIP extraction with zip-slip protection + GitHub shallow clone)
+- [x] Static codebase analyzer (React + Vite, Next.js, Node/Express, Python/FastAPI/Flask detection)
+- [x] Build runner + immutable SHA-256 artifact storage + local runtime adapter
+- [x] Real build/runtime/verify log capture, SSE streaming, `/preview/{slug}` proxy, and stop/cancel controls
 
 ## Phase 4: Sandbox Infrastructure
 - [ ] Sandbox interface (`SandboxProvider`: `FirecrackerProvider`, `GVisorProvider`, `LocalDevSandboxProvider`)

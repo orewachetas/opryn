@@ -6,12 +6,15 @@ import {
   getDeploymentDetail,
   getProject,
   listDeployments,
+  stopProject,
   triggerDeployment,
   type Deployment,
   type DeploymentDetail,
   type Project,
 } from '../lib/api';
-import { CheckCircle, ExternalLink, Terminal, ArrowLeft, RotateCcw, XCircle } from 'lucide-react';
+import { CheckCircle, ExternalLink, Terminal, ArrowLeft, RotateCcw, XCircle, Square } from 'lucide-react';
+
+const ACTIVE_STATUSES = new Set(['QUEUED', 'ANALYZING', 'BUILDING', 'REPAIRING', 'VERIFYING', 'DEPLOYING']);
 
 export default function DeploymentPage() {
   const { id } = useParams<{ id: string }>();
@@ -21,7 +24,7 @@ export default function DeploymentPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
+  const refresh = useCallback(async () => {
     if (!id) return;
     try {
       const [proj, deps] = await Promise.all([getProject(id), listDeployments(id)]);
@@ -41,19 +44,41 @@ export default function DeploymentPage() {
   }, [id]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    const run = async () => {
+      if (!active) return;
+      await refresh();
+    };
+    void run();
+    return () => {
+      active = false;
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!detail || !ACTIVE_STATUSES.has(detail.status)) return;
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [detail, refresh]);
 
   const handleRedeploy = async () => {
     if (!id) return;
     await triggerDeployment(id);
-    await loadData();
+    await refresh();
   };
 
   const handleCancel = async () => {
     if (!detail) return;
     await cancelDeployment(detail.id);
-    await loadData();
+    await refresh();
+  };
+
+  const handleStop = async () => {
+    if (!id) return;
+    await stopProject(id);
+    await refresh();
   };
 
   if (loading) {
@@ -91,7 +116,11 @@ export default function DeploymentPage() {
               <h1 className="text-2xl font-bold">{project.name}</h1>
               <span
                 className={`text-[10px] px-2 py-1 rounded-full font-bold tracking-wider ${
-                  project.status === 'LIVE' ? 'bg-green-500/10 text-green-500' : 'bg-yellow-500/10 text-yellow-500'
+                  project.status === 'LIVE'
+                    ? 'bg-green-500/10 text-green-500'
+                    : project.status === 'FAILED'
+                      ? 'bg-red-500/10 text-red-400'
+                      : 'bg-yellow-500/10 text-yellow-500'
                 }`}
               >
                 ● {project.status}
@@ -102,17 +131,30 @@ export default function DeploymentPage() {
             </div>
           </div>
           <div className="flex items-center gap-3 flex-wrap">
-            {project.url && (
-              <a href={project.url} target="_blank" rel="noreferrer" className="text-primary hover:underline flex items-center gap-1 font-medium text-sm">
-                {project.url} <ExternalLink className="w-4 h-4" />
+            {project.status === 'LIVE' && (
+              <a
+                href={`/preview/${project.slug}/`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-primary hover:underline flex items-center gap-1 font-medium text-sm"
+              >
+                {project.url?.replace('https://', '') || `${project.slug}.opryn.dev`} <ExternalLink className="w-4 h-4" />
               </a>
             )}
-            {detail && !['LIVE', 'FAILED', 'CANCELLED'].includes(detail.status) && (
+            {detail && ACTIVE_STATUSES.has(detail.status) && (
               <button
                 onClick={handleCancel}
                 className="flex items-center gap-1 bg-red-500/10 text-red-400 border border-red-500/30 px-3 py-2 rounded-md text-sm font-medium hover:bg-red-500/20"
               >
                 <XCircle className="w-4 h-4" /> Cancel
+              </button>
+            )}
+            {project.status === 'LIVE' && (
+              <button
+                onClick={handleStop}
+                className="flex items-center gap-1 bg-secondary text-secondary-foreground border border-border px-3 py-2 rounded-md text-sm font-medium hover:bg-muted transition-colors"
+              >
+                <Square className="w-3.5 h-3.5" /> Stop
               </button>
             )}
             <button
@@ -123,6 +165,12 @@ export default function DeploymentPage() {
             </button>
           </div>
         </div>
+
+        {detail?.error_summary && (
+          <div className="mb-6 border border-red-500/30 bg-red-500/10 text-red-400 rounded-lg p-4 text-sm">
+            {detail.error_summary}
+          </div>
+        )}
 
         <div className="grid md:grid-cols-3 gap-6">
           <div className="bg-card border border-border/50 rounded-xl p-6 shadow-sm">
@@ -146,6 +194,11 @@ export default function DeploymentPage() {
                     <div className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
                       <CheckCircle className="w-3 h-3" /> Verification: {d.verification_stage}
                     </div>
+                    {d.image_digest && (
+                      <div className="text-[11px] font-mono text-muted-foreground mt-1 truncate">
+                        {d.image_digest}
+                      </div>
+                    )}
                   </button>
                 ))}
               </div>
@@ -165,7 +218,10 @@ export default function DeploymentPage() {
                   <div>No log entries recorded yet.</div>
                 ) : (
                   detail.logs.map((log) => (
-                    <div key={log.id} className={log.level === 'error' ? 'text-red-400' : log.level === 'warn' ? 'text-yellow-400' : 'text-slate-300'}>
+                    <div
+                      key={log.id}
+                      className={log.level === 'error' ? 'text-red-400' : log.level === 'warn' ? 'text-yellow-400' : 'text-slate-300'}
+                    >
                       [{log.stream}] {log.message}
                     </div>
                   ))
@@ -185,7 +241,9 @@ export default function DeploymentPage() {
                     <p className="text-xs text-muted-foreground">{ra.root_cause}</p>
                     {ra.patches.map((p) => (
                       <pre key={p.id} className="bg-[#0d1117] p-3 rounded text-xs font-mono overflow-x-auto text-green-300">
-                        {p.file_path}{'\n'}{p.diff}
+                        {p.file_path}
+                        {'\n'}
+                        {p.diff}
                       </pre>
                     ))}
                   </div>

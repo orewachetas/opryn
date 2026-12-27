@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+import asyncio
+import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_owned_deployment, get_owned_project
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
 from app.core.security import redact_secrets
-from app.models import Deployment, DeploymentLog, Project, User
+from app.models import Deployment, DeploymentLog, Project, RuntimeInstance, User
 from app.schemas.api import DeploymentDetailOut, DeploymentOut
 from app.services.audit import record_audit
+from app.services.pipeline import run_deployment_pipeline
+from app.services.runtime import stop_runtime_process
 
 router = APIRouter(tags=["deployments"])
 
@@ -31,6 +36,7 @@ def list_deployments(
 @router.post("/api/projects/{project_id}/deployments", response_model=DeploymentOut, status_code=status.HTTP_201_CREATED)
 def trigger_deployment(
     request: Request,
+    background_tasks: BackgroundTasks,
     project: Project = Depends(get_owned_project),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -73,12 +79,51 @@ def trigger_deployment(
     )
     db.commit()
     db.refresh(deployment)
+
+    background_tasks.add_task(run_deployment_pipeline, deployment.id)
     return deployment
 
 
 @router.get("/api/deployments/{deployment_id}", response_model=DeploymentDetailOut)
 def get_deployment_detail(deployment: Deployment = Depends(get_owned_deployment)):
     return deployment
+
+
+@router.get("/api/deployments/{deployment_id}/logs/stream")
+async def stream_deployment_logs(
+    deployment: Deployment = Depends(get_owned_deployment),
+):
+    """Stream deployment logs and status transitions over Server-Sent Events (SSE)."""
+    deployment_id = deployment.id
+
+    async def event_generator():
+        seen_ids: set[str] = set()
+        while True:
+            with SessionLocal() as db:
+                dep = db.query(Deployment).filter(Deployment.id == deployment_id).first()
+                logs = (
+                    db.query(DeploymentLog)
+                    .filter(DeploymentLog.deployment_id == deployment_id)
+                    .order_by(DeploymentLog.created_at.asc())
+                    .all()
+                )
+                for log in logs:
+                    if log.id not in seen_ids:
+                        seen_ids.add(log.id)
+                        payload = json.dumps({
+                            "id": log.id,
+                            "stream": log.stream,
+                            "level": log.level,
+                            "message": log.message,
+                        })
+                        yield f"event: log\ndata: {payload}\n\n"
+
+                if dep and dep.status in {"LIVE", "FAILED", "CANCELLED"}:
+                    yield f"event: done\ndata: {json.dumps({'status': dep.status})}\n\n"
+                    break
+            await asyncio.sleep(0.5)
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
 @router.post("/api/deployments/{deployment_id}/cancel", response_model=DeploymentOut)
@@ -134,3 +179,21 @@ def rollback_deployment(
     db.commit()
     db.refresh(deployment)
     return deployment
+
+
+@router.post("/api/projects/{project_id}/stop")
+def stop_project_runtime(
+    project: Project = Depends(get_owned_project),
+    db: Session = Depends(get_db),
+):
+    instances = (
+        db.query(RuntimeInstance)
+        .filter(RuntimeInstance.project_id == project.id, RuntimeInstance.status == "RUNNING")
+        .all()
+    )
+    for inst in instances:
+        stop_runtime_process(inst.id)
+        inst.status = "STOPPED"
+    project.status = "STOPPED"
+    db.commit()
+    return {"status": "stopped", "stopped_instances": len(instances)}

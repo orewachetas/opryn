@@ -186,6 +186,21 @@ export async function analyzeZip(file: File): Promise<AnalysisResult> {
   });
 }
 
+export async function uploadProjectZip(projectId: string, file: File): Promise<Project> {
+  const form = new FormData();
+  form.append('file', file);
+  return request<Project>(`/api/projects/${projectId}/upload-zip`, {
+    method: 'POST',
+    body: form,
+  });
+}
+
+export async function stopProject(projectId: string): Promise<{ status: string; stopped_instances: number }> {
+  return request<{ status: string; stopped_instances: number }>(`/api/projects/${projectId}/stop`, {
+    method: 'POST',
+  });
+}
+
 export async function checkDomain(subdomain: string): Promise<DomainCheck> {
   return request<DomainCheck>(`/api/domains/check?subdomain=${encodeURIComponent(subdomain)}`);
 }

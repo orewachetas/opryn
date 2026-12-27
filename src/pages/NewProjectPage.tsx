@@ -7,6 +7,7 @@ import {
   checkDomain,
   createProject,
   triggerDeployment,
+  uploadProjectZip,
   upsertEnvVar,
   type DomainCheck,
 } from '../lib/api';
@@ -18,6 +19,7 @@ export default function NewProjectPage() {
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [sourceType, setSourceType] = useState<'github' | 'zip'>('zip');
+  const [selectedZip, setSelectedZip] = useState<File | null>(null);
   const [repoFullName, setRepoFullName] = useState('');
   const [branch, setBranch] = useState('main');
   const [showGithubForm, setShowGithubForm] = useState(false);
@@ -39,6 +41,7 @@ export default function NewProjectPage() {
   const handleZipSelected = async (file: File) => {
     setError(null);
     setSourceType('zip');
+    setSelectedZip(file);
     const baseName = file.name.replace(/\.zip$/i, '');
     setName(baseName);
     setStep(2);
@@ -108,6 +111,10 @@ export default function NewProjectPage() {
         if (v.trim()) {
           await upsertEnvVar(project.id, k, v.trim(), 'runtime');
         }
+      }
+
+      if (sourceType === 'zip' && selectedZip) {
+        await uploadProjectZip(project.id, selectedZip);
       }
 
       await triggerDeployment(project.id);
