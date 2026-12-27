@@ -1,15 +1,17 @@
 import DashboardLayout from '../layouts/DashboardLayout';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { GitBranch, Upload, CheckCircle, Loader2, AlertCircle } from 'lucide-react';
+import { GitBranch, Upload, CheckCircle, Loader2, AlertCircle, Lock, Globe, Search } from 'lucide-react';
 import {
   analyzeZip,
   checkDomain,
   createProject,
+  listGithubRepos,
   triggerDeployment,
   uploadProjectZip,
   upsertEnvVar,
   type DomainCheck,
+  type GitHubRepo,
 } from '../lib/api';
 import { cn } from '../lib/utils';
 
@@ -23,6 +25,27 @@ export default function NewProjectPage() {
   const [repoFullName, setRepoFullName] = useState('');
   const [branch, setBranch] = useState('main');
   const [showGithubForm, setShowGithubForm] = useState(false);
+  const [repos, setRepos] = useState<GitHubRepo[]>([]);
+  const [reposLoading, setReposLoading] = useState(true);
+  const [reposError, setReposError] = useState<string | null>(null);
+  const [repoSearch, setRepoSearch] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    listGithubRepos()
+      .then((list) => {
+        if (active) setRepos(list);
+      })
+      .catch((err) => {
+        if (active) setReposError(err instanceof Error ? err.message : null);
+      })
+      .finally(() => {
+        if (active) setReposLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [name, setName] = useState('');
   const [subdomain, setSubdomain] = useState('');
@@ -66,12 +89,32 @@ export default function NewProjectPage() {
     }
   };
 
+  const handleSelectGithubRepo = async (repo: GitHubRepo) => {
+    setError(null);
+    setSourceType('github');
+    setRepoFullName(repo.full_name);
+    setBranch(repo.default_branch || 'main');
+    setName(repo.name);
+    setRuntime('unknown');
+    setFramework('unknown');
+    setBuildCommand('');
+    setStartCommand('');
+    const check = await checkDomain(repo.name);
+    setSubdomain(check.subdomain);
+    setDomainCheck(check);
+    setStep(3);
+  };
+
   const handleGithubImport = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSourceType('github');
     const repoName = repoFullName.split('/').pop() || 'my-app';
     setName(repoName);
+    setRuntime('unknown');
+    setFramework('unknown');
+    setBuildCommand('');
+    setStartCommand('');
     const check = await checkDomain(repoName);
     setSubdomain(check.subdomain);
     setDomainCheck(check);
@@ -186,22 +229,80 @@ export default function NewProjectPage() {
               />
               <div className="grid md:grid-cols-2 gap-4">
                 <button
-                  onClick={() => setShowGithubForm(true)}
-                  className="flex flex-col items-center justify-center gap-3 p-8 border border-border rounded-lg hover:border-primary/50 hover:bg-muted/30 transition-all"
+                  onClick={() => setShowGithubForm((prev) => !prev)}
+                  className="flex flex-col items-center justify-center gap-3 p-6 border border-border rounded-lg hover:border-primary/50 hover:bg-muted/30 transition-all"
                 >
-                  <GitBranch className="w-8 h-8" />
-                  <span className="font-medium">Connect GitHub</span>
-                  <span className="text-xs text-muted-foreground text-center">Import from a repository & branch</span>
+                  <GitBranch className="w-7 h-7" />
+                  <span className="font-medium">Import from GitHub</span>
+                  <span className="text-xs text-muted-foreground text-center">Select any repository from your GitHub account</span>
                 </button>
                 <button
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex flex-col items-center justify-center gap-3 p-8 border border-border rounded-lg hover:border-primary/50 hover:bg-muted/30 transition-all"
+                  className="flex flex-col items-center justify-center gap-3 p-6 border border-border rounded-lg hover:border-primary/50 hover:bg-muted/30 transition-all"
                 >
-                  <Upload className="w-8 h-8" />
+                  <Upload className="w-7 h-7" />
                   <span className="font-medium">Upload ZIP</span>
                   <span className="text-xs text-muted-foreground text-center">Upload local source code for real stack analysis</span>
                 </button>
               </div>
+
+              {reposLoading ? (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground py-4">
+                  <Loader2 className="w-4 h-4 animate-spin" /> Loading your GitHub repositories...
+                </div>
+              ) : repos.length > 0 ? (
+                <div className="border border-border/60 rounded-lg p-4 space-y-3 bg-background/40">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-sm font-medium">Your GitHub Repositories</h3>
+                    <div className="relative w-64">
+                      <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="Search repositories..."
+                        value={repoSearch}
+                        onChange={(e) => setRepoSearch(e.target.value)}
+                        className="w-full bg-background border border-border rounded-md pl-8 pr-3 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="divide-y divide-border/50 max-h-72 overflow-y-auto">
+                    {repos
+                      .filter((r) => r.full_name.toLowerCase().includes(repoSearch.toLowerCase()))
+                      .map((repo) => (
+                        <div key={repo.id} className="py-2.5 flex items-center justify-between gap-4">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              {repo.private ? (
+                                <Lock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                              ) : (
+                                <Globe className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                              )}
+                              <span className="text-sm font-medium truncate">{repo.full_name}</span>
+                              {repo.language && (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                                  {repo.language}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-muted-foreground ml-5">
+                              Branch: <span className="font-mono">{repo.default_branch}</span>
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => handleSelectGithubRepo(repo)}
+                            className="bg-primary text-primary-foreground px-3 py-1.5 rounded-md text-xs font-medium hover:bg-primary/90 shrink-0"
+                          >
+                            Import
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              ) : (
+                reposError && showGithubForm && (
+                  <p className="text-xs text-muted-foreground">{reposError}</p>
+                )
+              )}
 
               {showGithubForm && (
                 <form onSubmit={handleGithubImport} className="mt-6 border border-border/60 rounded-lg p-6 space-y-4 bg-background/50">

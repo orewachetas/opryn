@@ -19,6 +19,7 @@ from app.models import (
     Project,
     RepairAttempt,
     RuntimeInstance,
+    User,
 )
 from app.services.analyzer import analyze_workspace
 from app.services.proxy_sync import sync_proxy_route
@@ -95,7 +96,13 @@ def run_deployment_pipeline(
             if not gh:
                 raise RuntimeError("No GitHub repository linked to this project.")
             work_dir.mkdir(parents=True, exist_ok=True)
-            clone_url = f"https://github.com/{gh.repo_full_name}.git"
+            owner = db.query(User).filter(User.id == project.owner_id).first()
+            if owner and owner.encrypted_github_token and owner.github_token_nonce:
+                gh_token = decrypt_secret(owner.encrypted_github_token, owner.github_token_nonce)
+                all_secrets.append(gh_token)
+                clone_url = f"https://x-access-token:{gh_token}@github.com/{gh.repo_full_name}.git"
+            else:
+                clone_url = f"https://github.com/{gh.repo_full_name}.git"
             _append_log(db, deployment.id, f"Cloning {gh.repo_full_name} ({gh.selected_branch})...", secret_values=all_secrets)
             clone_res = sandbox.run_command(
                 f"git clone --depth 1 --branch {gh.selected_branch} --no-recurse-submodules {clone_url} .",

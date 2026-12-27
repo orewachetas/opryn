@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import generate_session_token, hash_token
+from app.core.security import encrypt_secret, generate_session_token, hash_token
 from app.models import Organization, OrganizationMembership, User, UserSession
 from app.schemas.api import DevLoginRequest, UserOut
 from app.services.audit import record_audit
@@ -145,6 +145,7 @@ async def github_callback(
             email = f"{gh_user['id']}@users.noreply.github.com"
 
     gh_id = str(gh_user["id"])
+    enc_token, token_nonce = encrypt_secret(access_token)
     user = db.query(User).filter((User.github_id == gh_id) | (User.email == email)).first()
     if not user:
         user = User(
@@ -152,12 +153,16 @@ async def github_callback(
             username=gh_user.get("login", "developer"),
             avatar_url=gh_user.get("avatar_url"),
             github_id=gh_id,
+            encrypted_github_token=enc_token,
+            github_token_nonce=token_nonce,
         )
         db.add(user)
         db.flush()
     else:
         user.github_id = gh_id
         user.avatar_url = gh_user.get("avatar_url") or user.avatar_url
+        user.encrypted_github_token = enc_token
+        user.github_token_nonce = token_nonce
 
     _ensure_personal_org(db, user)
     record_audit(

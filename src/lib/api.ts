@@ -131,6 +131,21 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return resp.json() as Promise<T>;
 }
 
+export type GitHubRepo = {
+  id: number;
+  name: string;
+  full_name: string;
+  private: boolean;
+  default_branch: string;
+  language?: string | null;
+  updated_at?: string | null;
+  html_url: string;
+};
+
+export async function listGithubRepos(): Promise<GitHubRepo[]> {
+  return request<GitHubRepo[]>('/api/github/repos');
+}
+
 export async function getAuthProviders(): Promise<{ github_configured: boolean; dev_login_enabled: boolean }> {
   try {
     return await request<{ github_configured: boolean; dev_login_enabled: boolean }>('/api/auth/providers');

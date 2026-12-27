@@ -34,6 +34,8 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(120), index=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     github_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True, index=True)
+    encrypted_github_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    github_token_nonce: Mapped[str | None] = mapped_column(String(64), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
