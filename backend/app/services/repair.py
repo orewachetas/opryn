@@ -43,9 +43,16 @@ def _try_deterministic_repairs(
     Returns (error_description, root_cause, classification, [(file_path, before, after, explanation)], confidence)
     or None if no deterministic rule matches.
     """
-    # 1. Start command binds localhost or hardcodes port instead of $PORT
+    # 1. Start command uses interactive `npx serve` (hangs without -y) or binds localhost / hardcodes port
     if project.start_command:
         updated_cmd = project.start_command
+        if "npx serve" in updated_cmd:
+            if (work_dir / "node_modules" / ".bin" / "vite").exists():
+                updated_cmd = "./node_modules/.bin/vite preview --host 0.0.0.0 --port $PORT"
+            elif (work_dir / "dist").is_dir():
+                updated_cmd = "python3 -m http.server $PORT --directory dist --bind 0.0.0.0"
+            else:
+                updated_cmd = "python3 -m http.server $PORT --bind 0.0.0.0"
         if "127.0.0.1" in updated_cmd or "localhost" in updated_cmd:
             updated_cmd = updated_cmd.replace("127.0.0.1", "0.0.0.0").replace("localhost", "0.0.0.0")
         if ("uvicorn" in updated_cmd or "gunicorn" in updated_cmd) and "$PORT" not in updated_cmd:
@@ -56,10 +63,10 @@ def _try_deterministic_repairs(
             old_cmd = project.start_command
             project.start_command = updated_cmd
             return (
-                "Application start command bound to localhost or hardcoded port.",
-                "Start command prevented external health-check routing by binding 127.0.0.1 or ignoring $PORT.",
+                "Application start command hung or bound to localhost/hardcoded port.",
+                "Replaced interactive npx serve / localhost binding with non-interactive 0.0.0.0:$PORT server.",
                 "A",
-                [("opryn.start_command", old_cmd + "\n", updated_cmd + "\n", "Bind 0.0.0.0 and inject $PORT.")],
+                [("opryn.start_command", old_cmd + "\n", updated_cmd + "\n", "Use local vite preview / static server bound to 0.0.0.0:$PORT.")],
                 0.96,
             )
 
